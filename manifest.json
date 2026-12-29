@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "代理出口国旗 · ProxyExitFlag",
   "short_name": "ProxyExitFlag",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "完全独立运行的出站出口国旗与 IP 纯净度扩展：实时识别当前标签页真实请求出口国家/地区并切换工具栏国旗，支持多源免费 IP 纯净度监测，兼容直连、系统代理、分流规则与 PAC。",
   "permissions": [
     "proxy",

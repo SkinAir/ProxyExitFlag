@@ -52,6 +52,7 @@ const clashChainText = document.getElementById("clashChainText");
 const overrideButtons = Array.from(document.querySelectorAll(".seg-btn[data-override]"));
 
 const targetServerDetails = document.getElementById("targetServerDetails");
+const pinTargetBtn = document.getElementById("pinTargetBtn");
 const targetFlagImg = document.getElementById("targetFlagImg");
 const targetSummaryText = document.getElementById("targetSummaryText");
 const cnameBlock = document.getElementById("cnameBlock");
@@ -375,12 +376,26 @@ function renderDualExits(data) {
   }
 }
 
+function syncPinTargetButton(pinned) {
+  const isPinned = Boolean(pinned);
+  pinTargetBtn.classList.toggle("pinned", isPinned);
+  pinTargetBtn.setAttribute("aria-pressed", String(isPinned));
+  pinTargetBtn.title = isPinned
+    ? "已固定默认展开目标网站服务器（点击取消固定）"
+    : "固定默认展开目标网站服务器";
+}
+
 function renderTargetServer(targetInfo) {
   if (!targetInfo) {
     targetServerDetails.classList.add("hidden");
     return;
   }
   targetServerDetails.classList.remove("hidden");
+  const isPinned = Boolean(currentSettings && currentSettings.pinTargetServerExpanded);
+  syncPinTargetButton(isPinned);
+  if (isPinned) {
+    targetServerDetails.open = true;
+  }
   const geo = targetInfo.geo || {};
   targetFlagImg.src = getFlagIconPath(geo.countryCode);
 
@@ -600,6 +615,22 @@ async function loadTabRoute(force = false) {
 }
 
 refreshBtn.addEventListener("click", () => loadTabRoute(true));
+pinTargetBtn.addEventListener("click", async (e) => {
+  e.preventDefault();
+  e.stopPropagation();
+  const nextPinned = !(currentSettings && currentSettings.pinTargetServerExpanded);
+  syncPinTargetButton(nextPinned);
+  targetServerDetails.open = nextPinned;
+  const res = await sendBgMessage({
+    type: "SAVE_SETTINGS",
+    settings: { pinTargetServerExpanded: nextPinned },
+  });
+  if (res && res.ok && res.settings) {
+    currentSettings = res.settings;
+  } else {
+    currentSettings = { ...(currentSettings || {}), pinTargetServerExpanded: nextPinned };
+  }
+});
 recheckPurityBtn.addEventListener("click", () => {
   const ip = currentRouteData && currentRouteData.exit && currentRouteData.exit.ip;
   if (ip) fetchAndRenderPurity(ip, { force: true });

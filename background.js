@@ -19,6 +19,7 @@ const DEFAULT_SETTINGS = {
   showRouteBadge: false,
   purityEnabled: true,
   purityProvider: "auto",
+  pinTargetServerExpanded: false,
   clashEnabled: false,
   clashControllerUrl: "http://127.0.0.1:9090",
   clashSecret: "",

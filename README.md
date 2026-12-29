@@ -22,25 +22,30 @@
 - 访问 `ip.me` / `github.com` / `chatgpt.com` → 流量走代理出口 → 工具栏显示 **🇯🇵 日本**（当前实际出站地区国旗）
 - 访问 `baidu.com` / `bilibili.com` / 国内站点 → 命中本地直连分流 → 工具栏实时显示 **🇨🇳 中国**（本地原始出口地区国旗）
 - 无论通过系统设置、浏览器代理切换工具还是上游代理客户端切换代理/节点 → 扩展自动感知浏览器代理状态变化并定时/按需重新探测出口，无需任何手工联动
-- 同时在弹窗底部折叠保留了**目标网站服务器归属地、A/AAAA 记录、CNAME 与一键 PING/TCP 测试**，方便一眼对比「我的出口」与「目标服务器」
+- 同时在弹窗底部保留了**目标网站服务器归属地、A/AAAA 记录、CNAME 与一键 PING/TCP 测试**（支持点击图钉按钮 📌 固定默认展开），方便一眼对比「我的出口」与「目标服务器」
 
 ---
 
 ## 界面预览 / Screenshots
 
+<p align="center">
+  <img src="docs/preview-toolbar.png" alt="浏览器右上角工具栏共存展示" width="100%" /><br />
+  <sub><strong>工具栏共存效果</strong>：独立运行于浏览器右上角，与代理切换插件并排共存，实时展示当前标签页的真实出站国旗（示例截图均使用公共/文档保留 IP）</sub>
+</p>
+
 <table>
   <tr>
     <td align="center" width="33%">
       <img src="docs/preview-proxy.png" alt="代理分流出口（海外网站）" /><br />
-      <sub><strong>代理出口（分流模式）</strong><br />ip.me 走日本代理出口，底部同时对比瑞士服务器</sub>
+      <sub><strong>代理出口 & IP 纯净度</strong><br />ip.me 走日本代理出口，附多源纯净度与瑞士服务器对比</sub>
     </td>
     <td align="center" width="33%">
       <img src="docs/preview-direct.png" alt="本地直连出口（国内网站）" /><br />
-      <sub><strong>分流直连（国内网站）</strong><br />baidu.com 自动识别走本地直连出口</sub>
+      <sub><strong>分流直连 & 固定展开服务器信息</strong><br />baidu.com 走本地直连出口，支持 📌 固定默认展开目标服务器</sub>
     </td>
     <td align="center" width="33%">
       <img src="docs/preview-settings-dark.png" alt="设置与 Clash 控制器（深色模式）" /><br />
-      <sub><strong>深色模式 & 设置面板</strong><br />支持 Clash/Mihomo 控制器与自定义域名规则</sub>
+      <sub><strong>深色模式 & 设置面板</strong><br />支持纯净度源切换、Clash 控制器与域名显示纠偏</sub>
     </td>
   </tr>
 </table>
