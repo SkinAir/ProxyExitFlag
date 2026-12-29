@@ -1,0 +1,691 @@
+import { autoDiscoverClashController, fetchClashSnapshot, testClashController } from "./lib/clash-api.js";
+import { BUNDLED_FLAGS, getFlagIconPath } from "./lib/countries.js";
+import { extractHostname, isLocalHostname, isPrivateOrLocalIP, parseUrlSafe } from "./lib/net-utils.js";
+import { probeDualExits, queryDnsRecords, queryGeoIp } from "./lib/probes.js";
+import { normalizeProxyConfig } from "./lib/proxy-matcher.js";
+import { resolveTabRoute } from "./lib/route-engine.js";
+import { findUserOverride, normalizeOverridePattern } from "./lib/split-rules.js";
+
+const ALARM_NAME = "proxy-exit-flag-refresh";
+const TARGET_CACHE_TTL_MS = 10 * 60 * 1000;
+const CLASH_CACHE_TTL_MS = 2500;
+const FOCUS_REFRESH_MIN_AGE_MS = 8000;
+const NAV_REFRESH_MIN_AGE_MS = 15000;
+
+const DEFAULT_SETTINGS = {
+  autoRefreshSeconds: 30,
+  showRouteBadge: false,
+  clashEnabled: false,
+  clashControllerUrl: "http://127.0.0.1:9090",
+  clashSecret: "",
+  domainOverrides: {},
+};
+
+let probeGeneration = 0;
+let proxyChangeDebounceTimer = null;
+let inflightProbePromise = null;
+let inflightClashPromise = null;
+let creatingOffscreenPromise = null;
+
+let memSettings = null;
+let memProxyConfig = null;
+let memProbeState = null;
+let memClashSnapshot = null;
+
+const tabPeerMap = new Map();       // tabId -> { hostname, ip, ts }
+const targetCache = new Map();      // hostname -> { data, ts }
+const pendingTargetLookups = new Map();
+
+// ---------- Settings & Session Persistence ----------
+
+async function loadSettings() {
+  if (memSettings) return memSettings;
+  try {
+    const res = await chrome.storage.local.get("settings");
+    memSettings = { ...DEFAULT_SETTINGS, ...(res.settings || {}) };
+    if (!memSettings.domainOverrides || typeof memSettings.domainOverrides !== "object") {
+      memSettings.domainOverrides = {};
+    }
+  } catch {
+    memSettings = { ...DEFAULT_SETTINGS };
+  }
+  return memSettings;
+}
+
+async function saveSettings(partial) {
+  const current = await loadSettings();
+  const next = {
+    ...current,
+    ...partial,
+    domainOverrides:
+      partial && partial.domainOverrides !== undefined
+        ? partial.domainOverrides
+        : current.domainOverrides,
+  };
+  memSettings = next;
+  await chrome.storage.local.set({ settings: next });
+  await syncRefreshAlarm(next);
+  return next;
+}
+
+async function restoreSessionState() {
+  if (memProbeState) return;
+  try {
+    const data = await chrome.storage.session.get(["probeState", "tabPeers"]);
+    if (data.probeState && !memProbeState) {
+      memProbeState = data.probeState;
+    }
+    if (data.tabPeers && typeof data.tabPeers === "object") {
+      for (const [k, v] of Object.entries(data.tabPeers)) {
+        const id = Number(k);
+        if (Number.isInteger(id) && !tabPeerMap.has(id)) {
+          tabPeerMap.set(id, v);
+        }
+      }
+    }
+  } catch {
+    // storage.session unavailable
+  }
+}
+
+async function persistSessionProbe(probeState) {
+  try {
+    await chrome.storage.session.set({ probeState });
+  } catch {
+    // ignore
+  }
+}
+
+async function persistTabPeers() {
+  try {
+    const obj = {};
+    for (const [k, v] of tabPeerMap.entries()) {
+      obj[String(k)] = v;
+    }
+    await chrome.storage.session.set({ tabPeers: obj });
+  } catch {
+    // ignore
+  }
+}
+
+// ---------- Proxy Config & PAC Evaluation ----------
+
+async function readProxyConfig(force = false) {
+  if (!force && memProxyConfig) return memProxyConfig;
+  const raw = await chrome.proxy.settings.get({ incognito: false });
+  memProxyConfig = normalizeProxyConfig(raw);
+  return memProxyConfig;
+}
+
+async function ensureOffscreenDocument() {
+  if (!chrome.offscreen) return false;
+  if (typeof chrome.runtime.getContexts === "function") {
+    const contexts = await chrome.runtime.getContexts({
+      contextTypes: ["OFFSCREEN_DOCUMENT"],
+    });
+    if (contexts.length > 0) return true;
+  }
+
+  if (creatingOffscreenPromise) {
+    await creatingOffscreenPromise;
+    return true;
+  }
+
+  creatingOffscreenPromise = chrome.offscreen
+    .createDocument({
+      url: "offscreen.html",
+      reasons: ["IFRAME_SCRIPTING"],
+      justification: "Evaluate Chrome active PAC script inside an isolated sandbox iframe for accurate per-tab route detection",
+    })
+    .catch((err) => {
+      // Ignore if already created concurrently
+      if (!String(err && err.message).includes("Only a single offscreen")) {
+        throw err;
+      }
+    })
+    .finally(() => {
+      creatingOffscreenPromise = null;
+    });
+
+  try {
+    await creatingOffscreenPromise;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function evaluatePacForUrl(proxyConfig, url, hostname) {
+  if (!proxyConfig || proxyConfig.mode !== "pac_script") return null;
+
+  let pacData = proxyConfig.pacData || "";
+  if (!pacData && proxyConfig.pacUrl) {
+    try {
+      const resp = await fetch(proxyConfig.pacUrl, { cache: "no-store" });
+      if (resp.ok) pacData = await resp.text();
+    } catch {
+      return null;
+    }
+  }
+  if (!pacData) return null;
+
+  const ready = await ensureOffscreenDocument();
+  if (!ready) return null;
+
+  try {
+    const resp = await chrome.runtime.sendMessage({
+      target: "offscreen",
+      type: "EVAL_PAC",
+      pacData,
+      url,
+      host: hostname,
+    });
+    if (resp && resp.ok && typeof resp.result === "string") {
+      return resp.result;
+    }
+  } catch {
+    // fallback gracefully to webRequest / split-tunnel detection
+  }
+  return null;
+}
+
+// ---------- Dual Exit Probe Management ----------
+
+async function getProbeState({ force = false, maxAgeMs = null } = {}) {
+  await restoreSessionState();
+  const settings = await loadSettings();
+  const effectiveMaxAge =
+    maxAgeMs !== null
+      ? maxAgeMs
+      : settings.autoRefreshSeconds > 0
+        ? settings.autoRefreshSeconds * 1000
+        : 5 * 60 * 1000;
+
+  if (!force && memProbeState && Date.now() - memProbeState.updatedAt < effectiveMaxAge) {
+    return memProbeState;
+  }
+
+  if (inflightProbePromise && !force) {
+    return inflightProbePromise;
+  }
+
+  const gen = ++probeGeneration;
+  const run = (async () => {
+    const fresh = await probeDualExits();
+    if (gen === probeGeneration) {
+      memProbeState = fresh;
+      await persistSessionProbe(fresh);
+    }
+    return memProbeState || fresh;
+  })();
+
+  inflightProbePromise = run;
+  try {
+    return await run;
+  } finally {
+    if (inflightProbePromise === run) {
+      inflightProbePromise = null;
+    }
+  }
+}
+
+async function getClashState(settings, force = false) {
+  if (!settings || !settings.clashEnabled || !settings.clashControllerUrl) {
+    return null;
+  }
+  if (!force && memClashSnapshot && Date.now() - memClashSnapshot.fetchedAt < CLASH_CACHE_TTL_MS) {
+    return memClashSnapshot;
+  }
+  if (inflightClashPromise && !force) {
+    return inflightClashPromise;
+  }
+
+  const run = fetchClashSnapshot(settings.clashControllerUrl, settings.clashSecret)
+    .then((snap) => {
+      if (snap) memClashSnapshot = snap;
+      return snap;
+    })
+    .catch(() => null);
+
+  inflightClashPromise = run;
+  try {
+    return await run;
+  } finally {
+    if (inflightClashPromise === run) {
+      inflightClashPromise = null;
+    }
+  }
+}
+
+// ---------- Target Server DNS + GeoIP (for Split GeoIP + Secondary Card) ----------
+
+async function resolveTargetInfo(hostname, observedPeerIp = null, force = false) {
+  if (!hostname || isLocalHostname(hostname)) {
+    return null;
+  }
+
+  if (!force) {
+    const cached = targetCache.get(hostname);
+    if (cached && Date.now() - cached.ts < TARGET_CACHE_TTL_MS) {
+      return cached.data;
+    }
+  }
+
+  const key = force ? `${hostname}#force` : hostname;
+  if (pendingTargetLookups.has(key)) {
+    return pendingTargetLookups.get(key);
+  }
+
+  const promise = (async () => {
+    const dns = await queryDnsRecords(hostname);
+    const validPeerIp = observedPeerIp && !isPrivateOrLocalIP(observedPeerIp) ? observedPeerIp : null;
+    const ipv4 = [...dns.ipv4];
+    const ipv6 = [...dns.ipv6];
+
+    if (validPeerIp) {
+      if (validPeerIp.includes(":") && !ipv6.includes(validPeerIp)) {
+        ipv6.unshift(validPeerIp);
+      } else if (!validPeerIp.includes(":") && !ipv4.includes(validPeerIp)) {
+        ipv4.unshift(validPeerIp);
+      }
+    }
+
+    const primaryIp = validPeerIp || ipv4[0] || ipv6[0] || null;
+    const geo = primaryIp ? await queryGeoIp(primaryIp) : { countryCode: "UNKNOWN", countryName: "未知地区" };
+
+    const info = {
+      hostname,
+      primaryIp,
+      ipv4,
+      ipv6,
+      cnames: dns.cnames,
+      dnsProvider: dns.dnsProvider,
+      geo,
+      updatedAt: Date.now(),
+    };
+
+    if (primaryIp && geo.countryCode !== "UNKNOWN") {
+      targetCache.set(hostname, { data: info, ts: Date.now() });
+    }
+    return info;
+  })();
+
+  pendingTargetLookups.set(key, promise);
+  try {
+    return await promise;
+  } finally {
+    pendingTargetLookups.delete(key);
+  }
+}
+
+// ---------- Toolbar Icon Rendering ----------
+
+function drawFallbackCodeIcon(code) {
+  const size = 64;
+  const canvas = new OffscreenCanvas(size, size);
+  const ctx = canvas.getContext("2d");
+  ctx.clearRect(0, 0, size, size);
+
+  ctx.fillStyle = "#1d4ed8";
+  ctx.beginPath();
+  ctx.roundRect(2, 9, 60, 46, 7);
+  ctx.fill();
+
+  ctx.fillStyle = "#ffffff";
+  ctx.font = "bold 28px system-ui, sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(code.slice(0, 2).toUpperCase(), 32, 33);
+
+  return ctx.getImageData(0, 0, size, size);
+}
+
+async function setDefaultTabIcon(tabId, title = "代理出口国旗 · ProxyExitFlag") {
+  try {
+    await chrome.action.setIcon({
+      tabId,
+      path: {
+        16: "icons/icon16.png",
+        32: "icons/icon32.png",
+        48: "icons/icon48.png",
+        128: "icons/icon128.png",
+      },
+    });
+    await chrome.action.setBadgeText({ tabId, text: "" });
+    await chrome.action.setTitle({ tabId, title });
+  } catch {
+    // tab closed
+  }
+}
+
+async function applyTabActionVisual(tabId, result, settings) {
+  if (!result || result.status === "unsupported") {
+    await setDefaultTabIcon(tabId, "代理出口国旗（当前页面非网页）");
+    return;
+  }
+
+  const exit = result.exit || {};
+  const code = String(exit.countryCode || "UNKNOWN").toLowerCase();
+
+  const locParts = [exit.countryName || "未知地区"];
+  if (exit.city && exit.city !== exit.countryName) locParts.push(exit.city);
+  else if (exit.region && exit.region !== exit.countryName) locParts.push(exit.region);
+
+  const titleLines = [
+    `出站出口：${locParts.join(" · ")}${exit.countryCode && exit.countryCode !== "UNKNOWN" ? ` (${exit.countryCode})` : ""}`,
+    exit.ip ? `出口 IP：${exit.ip}` : result.nodeName ? `分流节点：${result.nodeName}` : "出口 IP：未获取",
+    `路由状态：${result.routeBadge}${result.proxyConfig && result.proxyConfig.primaryEndpoint ? ` (${result.proxyConfig.primaryEndpoint})` : ""}`,
+    `当前域名：${result.hostname}`,
+  ];
+
+  try {
+    if (code === "lan") {
+      await chrome.action.setIcon({ tabId, path: { 64: "icons/flags/lan.png" } });
+    } else if (BUNDLED_FLAGS.has(code)) {
+      await chrome.action.setIcon({ tabId, path: { 64: getFlagIconPath(code) } });
+    } else if (code !== "unknown" && /^[a-z]{2}$/.test(code)) {
+      await chrome.action.setIcon({ tabId, imageData: { 64: drawFallbackCodeIcon(code) } });
+    } else {
+      await chrome.action.setIcon({ tabId, path: { 64: "icons/flags/unknown.png" } });
+    }
+
+    if (settings && settings.showRouteBadge) {
+      let badgeText = "";
+      let badgeColor = "#475569";
+      if (result.routeKind === "direct") {
+        badgeText = "D";
+        badgeColor = "#059669";
+      } else if (result.routeKind === "proxy") {
+        badgeText = "P";
+        badgeColor = "#2563eb";
+      } else if (result.routeKind === "lan") {
+        badgeText = "L";
+        badgeColor = "#0d9488";
+      }
+      await chrome.action.setBadgeText({ tabId, text: badgeText });
+      await chrome.action.setBadgeBackgroundColor({ tabId, color: badgeColor });
+    } else {
+      await chrome.action.setBadgeText({ tabId, text: "" });
+    }
+
+    await chrome.action.setTitle({ tabId, title: titleLines.join("\n") });
+  } catch {
+    // tab may have navigated or closed
+  }
+}
+
+// ---------- Core Tab Update Pipeline ----------
+
+async function computeTabRoute(tabId, url, { forceProbe = false, forceTarget = false, includeTarget = true, maxProbeAgeMs = null } = {}) {
+  const urlObj = parseUrlSafe(url);
+  const hostname = extractHostname(url);
+
+  const [settings, proxyConfig] = await Promise.all([
+    loadSettings(),
+    readProxyConfig(forceProbe),
+  ]);
+
+  if (!urlObj || !hostname) {
+    const unsupported = resolveTabRoute({ url, proxyConfig, probeState: memProbeState, settings });
+    await applyTabActionVisual(tabId, unsupported, settings);
+    return unsupported;
+  }
+
+  const peerEntry = tabPeerMap.get(tabId);
+  const observedPeerIp = peerEntry && peerEntry.hostname === hostname ? peerEntry.ip : null;
+
+  // Run probe, PAC eval, and Clash snapshot concurrently
+  const [probeState, pacEvalResult, clashSnapshot] = await Promise.all([
+    getProbeState({ force: forceProbe, maxAgeMs: maxProbeAgeMs }),
+    evaluatePacForUrl(proxyConfig, url, hostname),
+    getClashState(settings, forceProbe),
+  ]);
+
+  // Need target server info if requested (popup) OR if split-tunnel classification may need server GeoIP
+  let targetInfo = null;
+  if (includeTarget || (probeState && probeState.isSplitTunnel && !isLocalHostname(hostname))) {
+    targetInfo = await resolveTargetInfo(hostname, observedPeerIp, forceTarget);
+  }
+
+  const result = resolveTabRoute({
+    url,
+    proxyConfig,
+    pacEvalResult,
+    observedPeerIp,
+    probeState,
+    clashSnapshot,
+    targetInfo,
+    settings,
+  });
+
+  // Ensure tab still matches hostname before updating toolbar icon
+  try {
+    const currentTab = await chrome.tabs.get(tabId);
+    if (extractHostname(currentTab.url) === hostname) {
+      await applyTabActionVisual(tabId, result, settings);
+    }
+  } catch {
+    // tab closed
+  }
+
+  return result;
+}
+
+async function refreshActiveTabs({ forceProbe = false } = {}) {
+  if (forceProbe) {
+    await Promise.all([
+      readProxyConfig(true),
+      getProbeState({ force: true }),
+    ]);
+  }
+  const activeTabs = await chrome.tabs.query({ active: true });
+  await Promise.allSettled(
+    activeTabs.map((tab) => {
+      if (!tab || typeof tab.id !== "number") return null;
+      return computeTabRoute(tab.id, tab.url || "", {
+        forceProbe: false,
+        includeTarget: false,
+      });
+    })
+  );
+}
+
+// ---------- Alarm Setup ----------
+
+async function syncRefreshAlarm(settings) {
+  await chrome.alarms.clear(ALARM_NAME);
+  if (settings && settings.autoRefreshSeconds > 0) {
+    const periodInMinutes = Math.max(0.5, settings.autoRefreshSeconds / 60);
+    chrome.alarms.create(ALARM_NAME, { periodInMinutes });
+  }
+}
+
+// ---------- Event Listeners ----------
+
+// 1. Instant reaction to Proxy SwitchyOmega 3 (or any Chrome proxy change!)
+chrome.proxy.settings.onChange.addListener((details) => {
+  memProxyConfig = normalizeProxyConfig(details);
+  probeGeneration++;
+  memProbeState = null;
+
+  if (proxyChangeDebounceTimer) {
+    clearTimeout(proxyChangeDebounceTimer);
+  }
+  proxyChangeDebounceTimer = setTimeout(() => {
+    proxyChangeDebounceTimer = null;
+    refreshActiveTabs({ forceProbe: true }).catch(() => {});
+  }, 160);
+});
+
+// 2. Capture observed TCP peer IP for every main_frame navigation
+chrome.webRequest.onResponseStarted.addListener(
+  (details) => {
+    if (details.tabId < 0 || details.type !== "main_frame") return;
+    const hostname = extractHostname(details.url);
+    if (!hostname) return;
+
+    if (details.ip) {
+      tabPeerMap.set(details.tabId, { hostname, ip: details.ip, ts: Date.now() });
+      persistTabPeers();
+    }
+
+    computeTabRoute(details.tabId, details.url, {
+      includeTarget: false,
+      maxProbeAgeMs: NAV_REFRESH_MIN_AGE_MS,
+    }).catch(() => {});
+  },
+  { urls: ["http://*/*", "https://*/*"], types: ["main_frame"] }
+);
+
+// 3. Tab navigation & activation
+chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+  if (changeInfo.url) {
+    computeTabRoute(tabId, changeInfo.url, { includeTarget: false }).catch(() => {});
+  } else if (changeInfo.status === "complete" && tab && tab.url) {
+    computeTabRoute(tabId, tab.url, { includeTarget: false }).catch(() => {});
+  }
+});
+
+chrome.tabs.onActivated.addListener(async ({ tabId }) => {
+  try {
+    const tab = await chrome.tabs.get(tabId);
+    if (tab && tab.url) {
+      await computeTabRoute(tabId, tab.url, { includeTarget: false });
+    }
+  } catch {
+    // ignore
+  }
+});
+
+chrome.tabs.onRemoved.addListener((tabId) => {
+  if (tabPeerMap.delete(tabId)) {
+    persistTabPeers();
+  }
+});
+
+// 4. Refresh when returning to browser window (e.g. right after switching Clash node!)
+chrome.windows.onFocusChanged.addListener(async (windowId) => {
+  if (windowId === chrome.windows.WINDOW_ID_NONE) return;
+  await restoreSessionState();
+  const stale = !memProbeState || Date.now() - memProbeState.updatedAt > FOCUS_REFRESH_MIN_AGE_MS;
+  if (!stale) return;
+  try {
+    const [tab] = await chrome.tabs.query({ active: true, windowId });
+    if (tab && tab.url && parseUrlSafe(tab.url)) {
+      await computeTabRoute(tab.id, tab.url, {
+        forceProbe: true,
+        includeTarget: false,
+      });
+    }
+  } catch {
+    // ignore
+  }
+});
+
+// 5. Periodic background refresh
+chrome.alarms.onAlarm.addListener(async (alarm) => {
+  if (alarm.name !== ALARM_NAME) return;
+  try {
+    const windows = await chrome.windows.getAll({ windowTypes: ["normal"] });
+    if (windows.length === 0) return;
+    await refreshActiveTabs({ forceProbe: true });
+  } catch {
+    // ignore
+  }
+});
+
+// 6. Lifecycle init
+chrome.runtime.onInstalled.addListener(async () => {
+  const settings = await loadSettings();
+  await syncRefreshAlarm(settings);
+  await refreshActiveTabs({ forceProbe: true });
+});
+
+chrome.runtime.onStartup.addListener(async () => {
+  const settings = await loadSettings();
+  await syncRefreshAlarm(settings);
+  await refreshActiveTabs({ forceProbe: true });
+});
+
+// 7. Popup & UI Messaging
+chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+  if (!message || !message.type || message.target === "offscreen") return;
+
+  (async () => {
+    try {
+      if (message.type === "GET_TAB_ROUTE" || message.type === "REFRESH_TAB_ROUTE") {
+        const force = message.type === "REFRESH_TAB_ROUTE";
+        const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+        if (!tab || typeof tab.id !== "number") {
+          sendResponse({ status: "unsupported", message: "无法获取当前标签页信息" });
+          return;
+        }
+        const result = await computeTabRoute(tab.id, tab.url || "", {
+          forceProbe: force,
+          forceTarget: force,
+          includeTarget: true,
+        });
+        const settings = await loadSettings();
+        sendResponse({ ...result, settings });
+        return;
+      }
+
+      if (message.type === "GET_SETTINGS") {
+        const settings = await loadSettings();
+        sendResponse({ ok: true, settings });
+        return;
+      }
+
+      if (message.type === "SAVE_SETTINGS") {
+        const next = await saveSettings(message.settings || {});
+        memClashSnapshot = null;
+        await refreshActiveTabs({ forceProbe: false });
+        sendResponse({ ok: true, settings: next });
+        return;
+      }
+
+      if (message.type === "SET_DOMAIN_OVERRIDE") {
+        const domain = normalizeOverridePattern(message.hostname);
+        const mode = message.mode;
+        const current = await loadSettings();
+        const overrides = { ...(current.domainOverrides || {}) };
+        if (!domain || mode === "auto" || !mode) {
+          delete overrides[domain];
+          const matchedParent = findUserOverride(domain, overrides);
+          if (matchedParent) {
+            delete overrides[matchedParent.domain];
+          }
+        } else if (mode === "direct" || mode === "proxy") {
+          overrides[domain] = mode;
+        }
+        const next = await saveSettings({ domainOverrides: overrides });
+        const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+        let route = null;
+        if (tab && typeof tab.id === "number") {
+          route = await computeTabRoute(tab.id, tab.url || "", {
+            forceProbe: false,
+            includeTarget: true,
+          });
+        }
+        sendResponse({ ok: true, settings: next, route });
+        return;
+      }
+
+      if (message.type === "TEST_CLASH") {
+        const res = await testClashController(message.controllerUrl, message.secret);
+        sendResponse(res);
+        return;
+      }
+
+      if (message.type === "DISCOVER_CLASH") {
+        const found = await autoDiscoverClashController();
+        sendResponse({ ok: Boolean(found), found });
+        return;
+      }
+    } catch (err) {
+      sendResponse({ status: "error", ok: false, message: err && err.message ? err.message : "操作失败" });
+    }
+  })();
+
+  return true;
+});

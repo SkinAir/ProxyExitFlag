@@ -1,0 +1,46 @@
+{
+  "manifest_version": 3,
+  "name": "代理出口国旗 · ProxyExitFlag",
+  "short_name": "ProxyExitFlag",
+  "version": "1.0.0",
+  "description": "实时识别当前标签页的真实出站出口国家/地区并切换工具栏国旗图标，深度适配 Proxy SwitchyOmega 3、Clash/Mihomo 分流规则与 PAC 自动切换。",
+  "permissions": [
+    "proxy",
+    "tabs",
+    "webRequest",
+    "storage",
+    "alarms",
+    "offscreen"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "sandbox": {
+    "pages": [
+      "pac-sandbox.html"
+    ]
+  },
+  "content_security_policy": {
+    "sandbox": "sandbox allow-scripts; script-src 'self' 'unsafe-eval'"
+  },
+  "action": {
+    "default_title": "代理出口国旗 · ProxyExitFlag",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  }
+}

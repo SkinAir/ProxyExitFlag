@@ -1,0 +1,160 @@
+# 代理出口国旗 · ProxyExitFlag
+
+<p align="center">
+  <img src="icons/icon128.png" width="88" alt="ProxyExitFlag Logo" />
+</p>
+
+<p align="center">
+  <strong>实时显示当前标签页真实出站出口国家/地区的 Chromium 扩展程序</strong><br />
+  Real-time per-tab outbound exit country flag extension for Chrome / Edge / Brave / Arc — built for Proxy SwitchyOmega 3, Clash / Mihomo split-tunneling, and PAC auto-switch.
+</p>
+
+---
+
+## 为什么做这个扩展？ / Why ProxyExitFlag?
+
+传统的「网站服务器国旗」类扩展显示的是**目标网站服务器所在国家**（例如访问 `ip.me` 时显示瑞士 🇨🇭，因为网站托管在瑞士）。
+
+而日常配合 **Proxy SwitchyOmega 3 (ZeroOmega)**、**Clash / Mihomo / Clash Verge**、**Sing-box** 或 **V2Ray / Xray** 使用代理时，我们真正关心的是：**当前这个标签页的流量，究竟是从哪个国家/地区的出口发出去的？**
+
+- 访问 `ip.me` / `github.com` / `chatgpt.com` → 走代理节点 → 工具栏显示 **🇯🇵 日本**（或你的当前代理节点国旗）
+- 访问 `baidu.com` / `bilibili.com` / 国内站点 → 命中 Clash / PAC 分流直连 → 工具栏实时显示 **🇨🇳 中国**（你的本地原始出口国旗）
+- 在 **Proxy SwitchyOmega 3** 中一键切换 `直接连接` / `Clash 代理` / `自动切换 PAC` / `全局代理` → 扩展通过 `chrome.proxy.settings.onChange` **毫秒级感知变化**并刷新出口国旗
+- 同时在弹窗底部折叠保留了**目标网站服务器归属地、A/AAAA 记录、CNAME 与一键 PING/TCP 测试**，方便一眼对比「我的出口」与「目标服务器」
+
+---
+
+## 界面预览 / Screenshots
+
+<table>
+  <tr>
+    <td align="center" width="33%">
+      <img src="docs/preview-proxy.png" alt="代理分流出口（海外网站）" /><br />
+      <sub><strong>代理出口（分流模式）</strong><br />ip.me 走日本代理出口，底部同时对比瑞士服务器</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/preview-direct.png" alt="本地直连出口（国内网站）" /><br />
+      <sub><strong>分流直连（国内网站）</strong><br />baidu.com 自动识别走本地直连出口</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/preview-settings-dark.png" alt="设置与 Clash 控制器（深色模式）" /><br />
+      <sub><strong>深色模式 & 设置面板</strong><br />支持 Clash/Mihomo 控制器与自定义域名规则</sub>
+    </td>
+  </tr>
+</table>
+
+---
+
+## 核心特性 / Features
+
+- **Proxy SwitchyOmega 3 原生联动**：监听 `chrome.proxy.settings.onChange`，切换情景模式（直接连接 / 固定代理 / PAC 自动切换 / 系统代理）时自动作废旧缓存并立即重新探测。
+- **双出口并行探测（自动识别分流 vs 全局）**：并行探测海外出口（`IP.SB` → `ipwho.is` → `ipinfo.io` → `Cloudflare Trace`）与国内直连出口（`网易定位` → `Bilibili` → `腾讯定位` → `IPIP.NET`）：
+  - 两者 IP 一致 → 精准判定为**统一出口 / 全局代理 / 浏览器直连**
+  - 两者 IP 不同 → 自动进入**分流模式**，结合 Chrome 代理规则、TCP 对端 IP、常见域名表与目标服务器 `GEOIP` 动态判定当前标签页走直连还是代理
+- **MV3 安全沙箱 PAC 执行器**：内置符合 Manifest V3 规范的 `offscreen` + `sandbox` 页面，在零扩展权限的隔离沙箱内直接执行 SwitchyOmega Auto Switch 的 `FindProxyForURL(url, host)`，精确读取每个标签页的 PAC 决策（`DIRECT` / `PROXY` / `SOCKS5`）。
+- **Fake-IP / TUN 模式识别**：识别 Clash / Mihomo / Sing-box 的 Fake-IP 网段（`198.18.0.0/15`、`fc00::/18`）与本地代理回环对端。
+- **可选 Clash / Mihomo 外部控制器精准模式**：在设置中一键探测或填写 External Controller 地址与 Secret 后，直接读取 `/connections` 实时匹配规则与策略组链路（如 `DOMAIN-SUFFIX(chatgpt.com) → 🇺🇸 美国节点`），**支持多地区分流节点精确显示不同国旗**。
+- **单域名一键覆盖**：在弹窗内可直接对当前域名一键切换 `自动 / 直连 / 代理`。
+- **内置 257 面离线高清国旗图标**：零外部图床依赖，圆角带轻描边适配浅色/深色工具栏；可选在国旗角落显示 `D`（直连）/ `P`（代理）微型角标。
+- **零构建步骤、纯原生 MV3**：克隆仓库即可直接「加载已解压的扩展程序」，无需打包或安装依赖。
+
+---
+
+## 路由判定流程 / How Route Detection Works
+
+```mermaid
+flowchart TD
+    A["当前标签页 URL"] --> B{"本地 / 局域网地址?"}
+    B -- "是" --> L["LAN 图标（本地/局域网）"]
+    B -- "否" --> C{"用户自定义域名规则?"}
+    C -- "直连 / 代理" --> U["采用手动指定出口"]
+    C -- "自动" --> D["读取 Chrome 代理配置 & PAC 沙箱 & TCP 对端 IP"]
+    D --> E{"浏览器显式绕过代理?<br/>(Bypass / PAC DIRECT / 直连公网对端)"}
+    E -- "是" --> DIR1["本地直连出口 (domesticExit)"]
+    E -- "否" --> F{"已开启 Clash/Mihomo API<br/>且命中活跃连接?"}
+    F -- "DIRECT" --> DIR2["Clash 规则直连 (domesticExit)"]
+    F -- "代理节点链" --> NODE["Clash 代理出口 / 多节点国旗识别"]
+    F -- "未开启/未命中" --> G{"双探测 IP 是否一致?<br/>(globalExit vs domesticExit)"}
+    G -- "一致" --> UNI["统一出口（直连 / 全局代理 / TUN 全局）"]
+    G -- "不同 (分流模式)" --> H["域名规则 + 目标服务器 GEOIP 分流判定"]
+    H -- "命中本地分流" --> DIR3["分流直连 (domesticExit)"]
+    H -- "海外/默认分流" --> PRX["代理出口 (globalExit)"]
+```
+
+---
+
+## 安装方法 / Installation
+
+无需构建，直接以开发者模式加载即可：
+
+1. 克隆或下载本仓库到固定本地目录：
+   ```bash
+   git clone https://github.com/SkinAir/ProxyExitFlag.git
+   ```
+2. 打开 Chromium 内核浏览器（Chrome / Edge / Brave / Arc / ego lite 等），地址栏访问：
+   - Chrome：`chrome://extensions/`
+   - Edge：`edge://extensions/`
+3. 开启右上角 **开发者模式（Developer mode）**。
+4. 点击 **加载已解压的扩展程序（Load unpacked）**，选择 `ProxyExitFlag` 目录。
+5. 点击浏览器右上角扩展拼图图标，将 **代理出口国旗 · ProxyExitFlag** 固定（Pin）到工具栏即可实时查看。
+
+---
+
+## 进阶用法：开启 Clash / Mihomo 精准节点模式（可选）
+
+如果你在 Clash / Mihomo / Clash Verge 中配置了**多地区分流策略组**（例如：默认代理走日本 🇯🇵，OpenAI 走美国 🇺🇸，流媒体走香港 🇭🇰，国内走 `DIRECT` 🇨🇳）：
+
+1. 点击工具栏国旗图标 → 点击右上角 **⚙️ 设置**。
+2. 打开 **Clash / Mihomo 控制器（可选）** 开关。
+3. 点击 **自动探测**（自动扫描 `9090` / `9097` / `9091` / `6170`），或手动填入你的 External Controller 地址与 Secret。
+4. 点击 **测试连接** 确认连通后点击 **保存设置**。
+
+开启后，扩展将读取本地控制器的实时连接规则与链路，自动按实际命中节点切换对应国旗，并在弹窗中展示完整匹配规则（如 `[DOMAIN-SUFFIX: chatgpt.com] 🇺🇸 美国 02 ← OpenAI`）。
+
+---
+
+## 项目结构 / Project Structure
+
+```text
+ProxyExitFlag/
+├── manifest.json             # Manifest V3 配置
+├── background.js             # Service Worker（事件监听、代理变化响应、图标渲染）
+├── offscreen.html / .js      # Offscreen 文档（承载 PAC 沙箱 iframe）
+├── pac-sandbox.html / .js    # MV3 隔离沙箱（安全执行 FindProxyForURL）
+├── popup.html / .css / .js   # 弹窗 UI 与设置面板（自适应浅色/深色主题）
+├── lib/
+│   ├── countries.js          # 257 国旗索引、中文地区名、节点名国家识别
+│   ├── net-utils.js          # IPv4/IPv6/CIDR/Fake-IP/内网判断工具
+│   ├── proxy-matcher.js      # Chromium bypassList 规则匹配与 PAC 结果解析
+│   ├── split-rules.js        # 分流域名分类器与自定义域名覆盖
+│   ├── probes.js             # 双出口并行探测与 DoH/GeoIP 查询
+│   ├── clash-api.js          # 可选 Clash / Mihomo External Controller 客户端
+│   └── route-engine.js       # 纯函数路由决策引擎（可独立单元测试）
+├── icons/                    # 品牌图标与 257 面 64×64 PNG 国旗图标
+└── tests/
+    └── route-engine.test.mjs # Node 内置测试套件（node --test）
+```
+
+---
+
+## 运行测试 / Development & Testing
+
+依赖 Node.js 18+（无需 `npm install`）：
+
+```bash
+node --test tests/route-engine.test.mjs
+```
+
+---
+
+## 隐私与安全说明 / Privacy & Security
+
+- 所有代理配置、自定义域名规则与可选 Clash Secret 均仅保存在本地 `chrome.storage.local` / `chrome.storage.session`，**绝不上传任何第三方服务器**。
+- 仅在探测出口 IP 与目标 DNS 时访问公开的 IP 归属地与 DoH 接口，不采集浏览历史或页面内容。
+- PAC 脚本仅在 Manifest V3 隔离 `sandbox` 源中执行，无法访问任何 Chrome 扩展 API 或用户数据。
+
+---
+
+## 开源协议 / License
+
+本项目采用 [MIT License](LICENSE) 开源。国旗图标由 MIT 协议的 [`lipis/flag-icons`](https://github.com/lipis/flag-icons) 渲染生成，详见 [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)。

@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>代理出口国旗 · ProxyExitFlag</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <div class="app">
+    <!-- 主视图 -->
+    <div id="mainView">
+      <!-- 顶部出站出口主卡片 -->
+      <header class="hero-card">
+        <div class="hero-top">
+          <div class="flag-box">
+            <img id="exitFlagImg" src="icons/icon48.png" alt="出口国旗">
+          </div>
+          <div class="hero-meta">
+            <div class="hero-title-row">
+              <h1 id="exitCountryName">正在检测出口...</h1>
+              <span class="iso-pill" id="exitCountryCode"></span>
+              <span class="route-pill" id="routeBadge"></span>
+            </div>
+            <p class="hero-sub" id="exitLocationSub">正在并行探测代理与本地出口</p>
+          </div>
+          <div class="hero-controls">
+            <button id="refreshBtn" class="icon-btn" title="立即重新探测出口与路由" aria-label="刷新">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 12a9 9 0 1 1-2.64-6.36"/>
+                <polyline points="21 3 21 9 15 9"/>
+              </svg>
+            </button>
+            <button id="settingsBtn" class="icon-btn" title="设置与 Clash 控制器" aria-label="设置">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="3"/>
+                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <div id="exitIpBar" class="exit-ip-bar hidden">
+          <div class="exit-ip-left">
+            <span class="exit-ip-label">当前出口 IP</span>
+            <span class="exit-ip-value mono" id="exitIpText">-</span>
+          </div>
+          <div class="action-group" id="exitIpActions"></div>
+        </div>
+      </header>
+
+      <!-- 非网页 / 错误提示 -->
+      <div id="statusBox" class="status-box hidden"></div>
+
+      <!-- 主信息区 -->
+      <main id="contentArea" class="stack hidden">
+        <!-- 双出口分流总览 -->
+        <section id="dualExitSection" class="dual-grid hidden">
+          <div id="proxyExitCard" class="exit-mini-card">
+            <div class="mini-card-head">
+              <span class="mini-role">代理 / 海外出口</span>
+              <span class="mini-latency" id="proxyExitLatency"></span>
+            </div>
+            <div class="mini-card-body">
+              <img id="proxyExitFlag" class="mini-flag" src="icons/flags/unknown.png" alt="">
+              <div class="mini-info">
+                <div class="mini-loc" id="proxyExitLoc">-</div>
+                <div class="mini-ip mono" id="proxyExitIp">-</div>
+              </div>
+            </div>
+          </div>
+
+          <div id="directExitCard" class="exit-mini-card">
+            <div class="mini-card-head">
+              <span class="mini-role">本地 / 直连出口</span>
+              <span class="mini-latency" id="directExitLatency"></span>
+            </div>
+            <div class="mini-card-body">
+              <img id="directExitFlag" class="mini-flag" src="icons/flags/unknown.png" alt="">
+              <div class="mini-info">
+                <div class="mini-loc" id="directExitLoc">-</div>
+                <div class="mini-ip mono" id="directExitIp">-</div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 统一出口横幅（非分流模式时显示） -->
+        <section id="unifiedBanner" class="unified-banner hidden">
+          <span class="unified-dot"></span>
+          <span id="unifiedBannerText">国内与海外探测出口一致，当前为全流量统一出口</span>
+        </section>
+
+        <!-- 当前标签页路由详情 -->
+        <section class="card">
+          <div class="card-head-row">
+            <span class="section-label">当前标签页路由</span>
+            <div class="override-group" role="group" aria-label="域名分流覆盖">
+              <button class="seg-btn" data-override="auto">自动</button>
+              <button class="seg-btn" data-override="direct">直连</button>
+              <button class="seg-btn" data-override="proxy">代理</button>
+            </div>
+          </div>
+
+          <div class="kv-list">
+            <div class="kv-row">
+              <span class="kv-key">当前域名</span>
+              <span class="kv-val mono" id="domainText">-</span>
+            </div>
+            <div class="kv-row">
+              <span class="kv-key">判定依据</span>
+              <span class="kv-val" id="routeReasonText">-</span>
+            </div>
+            <div class="kv-row">
+              <span class="kv-key">Chrome 代理</span>
+              <span class="kv-val" id="chromeProxyText">-</span>
+            </div>
+            <div class="kv-row">
+              <span class="kv-key">TCP 对端</span>
+              <span class="kv-val" id="tcpPeerText">-</span>
+            </div>
+            <div class="kv-row hidden" id="clashChainRow">
+              <span class="kv-key">Clash 链路</span>
+              <span class="kv-val" id="clashChainText">-</span>
+            </div>
+          </div>
+        </section>
+
+        <!-- 目标网站服务器参考（折叠，保留原版查询与测速能力） -->
+        <details id="targetServerDetails" class="card server-details">
+          <summary class="server-summary">
+            <div class="server-summary-left">
+              <span class="section-label">目标网站服务器</span>
+              <span class="server-summary-chip" id="targetSummaryChip">
+                <img id="targetFlagImg" class="tiny-flag" src="icons/flags/unknown.png" alt="">
+                <span id="targetSummaryText">解析中...</span>
+              </span>
+            </div>
+            <svg class="chevron" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="6 9 12 15 18 9"/>
+            </svg>
+          </summary>
+
+          <div class="server-body">
+            <div class="sub-block hidden" id="cnameBlock">
+              <div class="sub-title">CNAME 别名</div>
+              <div id="cnameList" class="ip-list"></div>
+            </div>
+
+            <div class="sub-block">
+              <div class="sub-title">
+                <span>服务器 IPv4</span>
+                <span class="tag">A 记录</span>
+              </div>
+              <div id="ipv4List" class="ip-list"></div>
+            </div>
+
+            <div class="sub-block">
+              <div class="sub-title">
+                <span>服务器 IPv6</span>
+                <span class="tag">AAAA 记录</span>
+              </div>
+              <div id="ipv6List" class="ip-list"></div>
+            </div>
+
+            <div class="server-meta" id="targetMetaText"></div>
+          </div>
+        </details>
+
+        <footer class="foot-bar">
+          <span id="probeSourceText">探测源：-</span>
+          <span id="updatedAtText"></span>
+        </footer>
+      </main>
+    </div>
+
+    <!-- 设置面板 -->
+    <div id="settingsView" class="settings-view hidden">
+      <header class="settings-header">
+        <button id="backBtn" class="back-btn">← 返回</button>
+        <h2>扩展设置</h2>
+        <span class="ver-tag" id="versionTag">v1.0.0</span>
+      </header>
+
+      <div class="stack">
+        <!-- Clash / Mihomo 外部控制器 -->
+        <section class="card">
+          <div class="card-head-row">
+            <div>
+              <div class="section-label">Clash / Mihomo 控制器（可选）</div>
+              <div class="hint-text">开启后读取真实连接规则与策略组节点，支持多地区节点精准识别</div>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="clashEnabledInput">
+              <span class="slider"></span>
+            </label>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="clashUrlInput">控制器地址 (External Controller)</label>
+            <div class="input-row">
+              <input type="text" id="clashUrlInput" class="text-input mono" placeholder="http://127.0.0.1:9090">
+              <button id="discoverClashBtn" class="btn-secondary" type="button">自动探测</button>
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="clashSecretInput">访问密钥 (Secret，可留空)</label>
+            <input type="password" id="clashSecretInput" class="text-input mono" placeholder="仅保存在本机浏览器 storage">
+          </div>
+
+          <div class="clash-actions">
+            <button id="testClashBtn" class="btn-secondary" type="button">测试连接</button>
+            <span id="clashTestStatus" class="test-status"></span>
+          </div>
+        </section>
+
+        <!-- 常规显示与刷新 -->
+        <section class="card">
+          <div class="section-label" style="margin-bottom: 10px;">刷新与图标显示</div>
+
+          <div class="setting-row">
+            <div>
+              <div class="setting-name">定时后台刷新出口</div>
+              <div class="hint-text">切换 SwitchyOmega 会立即刷新，定时用于同步代理软件切节点</div>
+            </div>
+            <select id="autoRefreshSelect" class="select-input">
+              <option value="15">15 秒</option>
+              <option value="30">30 秒</option>
+              <option value="60">60 秒</option>
+              <option value="0">仅手动/切代理</option>
+            </select>
+          </div>
+
+          <div class="setting-row">
+            <div>
+              <div class="setting-name">国旗角标显示 D / P</div>
+              <div class="hint-text">在工具栏国旗右下角叠加直连 (D) / 代理 (P) 微型标识</div>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="showBadgeInput">
+              <span class="slider"></span>
+            </label>
+          </div>
+        </section>
+
+        <!-- 自定义域名规则 -->
+        <section class="card">
+          <div class="section-label" style="margin-bottom: 6px;">自定义域名分流规则</div>
+          <div class="hint-text" style="margin-bottom: 8px;">覆盖自动分流判定（匹配域名及子域名）</div>
+
+          <div class="input-row" style="margin-bottom: 8px;">
+            <input type="text" id="newOverrideDomain" class="text-input mono" placeholder="例如 example.com">
+            <select id="newOverrideMode" class="select-input compact">
+              <option value="direct">直连</option>
+              <option value="proxy">代理</option>
+            </select>
+            <button id="addOverrideBtn" class="btn-secondary" type="button">添加</button>
+          </div>
+
+          <div id="overrideList" class="override-list"></div>
+        </section>
+
+        <div class="save-bar">
+          <span id="saveStatus" class="save-status"></span>
+          <button id="saveSettingsBtn" class="btn-primary" type="button">保存设置</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="popup.js"></script>
+</body>
+</html>
