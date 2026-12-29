@@ -140,7 +140,7 @@ ProxyExitFlag/
 │   ├── countries.js          # 257 国旗索引、中文地区名、节点名国家识别
 │   ├── net-utils.js          # IPv4/IPv6/CIDR/Fake-IP/内网判断工具
 │   ├── proxy-matcher.js      # Chromium bypassList 规则匹配与 PAC 结果解析
-│   ├── split-rules.js        # 分流域名分类器与自定义域名覆盖
+│   ├── split-rules.js        # 分流域名分类器与域名显示纠偏
 │   ├── probes.js             # 双出口并行探测与 DoH/GeoIP 查询
 │   ├── purity.js             # 权威免 Key IP 纯净度监测（IPPure.com + proxycheck.io + IPPure.io / IPOK）
 │   ├── webrtc.js             # Chromium 原生 WebRTC 防 IP 泄漏与冲突检测
@@ -170,6 +170,29 @@ node --test tests/*.test.mjs
 - 所有代理配置、自定义域名规则与可选 Clash Secret 均仅保存在本地 `chrome.storage.local` / `chrome.storage.session`，**绝不上传任何第三方服务器**。
 - 仅在探测出口 IP 与目标 DNS 时访问公开的 IP 归属地与 DoH 接口，不采集浏览历史或页面内容。
 - PAC 脚本仅在 Manifest V3 隔离 `sandbox` 源中执行，无法访问任何 Chrome 扩展 API 或用户数据。
+
+---
+
+## 数据来源与致谢 / Data Sources & Acknowledgments
+
+本扩展在零收费、免 API Key 的前提下，调用了以下免费公开接口与开源资源，特此致谢：
+
+- **IP 纯净度与风控评估**：
+  - [IPPure.com](https://ippure.com/)（`my.ippure.com/v1/info`）— 欺诈风险分、住宅/机房与原生/广播属性
+  - [proxycheck.io](https://proxycheck.io/) — 商业级风险评分、代理/VPN/机房识别与同网段活跃设备数（遵循其免费 Fair-Use 额度并内置 30 分钟按 IP 缓存）
+  - [IPPure.io](https://ippure.io/) — 公开黑名单/DNSBL 检查明细与回退兜底源
+  - [IPOK.io](https://ipok.io/) — 按需手动触发的多库交叉深度核验（聚合 Scamalytics / AbuseIPDB / IPHub 等）
+- **出口归属地与 DNS 解析**：[IP.SB](https://ip.sb/)、[ipwho.is](https://ipwho.is/)、[ipinfo.io](https://ipinfo.io/)、[Cloudflare](https://www.cloudflare.com/)、网易定位、Bilibili、腾讯定位、IPIP.NET、阿里 DNS、腾讯 DNSPod
+- **国旗矢量图标**：[`lipis/flag-icons`](https://github.com/lipis/flag-icons)（MIT License）
+
+---
+
+## 免责声明 / Disclaimer
+
+- **无官方关联**：本项目为独立开源工具，与上述任何第三方 API 服务商（`IPPure.com`、`proxycheck.io`、`IPPure.io`、`IPOK.io` 等）或任何代理软件/扩展均无官方隶属、授权或商业合作关系。
+- **结果仅供参考**：出口地区识别、分流推断、纯净度百分比及住宅/机房判定均基于第三方公开接口数据或启发式规则生成，**仅供参考**，不构成任何业务风控、合规或匿名性保证。
+- **第三方服务可用性**：所有外部免费公开接口均由对应服务商独立维护，其限流策略、免费配额、返回结构或可用性可能随时变化，本项目不对其持续可用性作出担保。
+- **合规与合理使用**：本扩展仅用于网络路由诊断、出口地区查看与浏览器原生隐私防护（WebRTC 防泄漏），所有请求均由用户本机浏览器按需直接发出并带有缓存节流。请遵守所在地法律法规及各第三方接口的合理使用条款（Fair Use），切勿滥用接口。
 
 ---
 
