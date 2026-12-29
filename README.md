@@ -5,8 +5,8 @@
 </p>
 
 <p align="center">
-  <strong>实时显示当前标签页真实出站出口国家/地区的 Chromium 扩展程序</strong><br />
-  Real-time per-tab outbound exit country flag extension for Chrome / Edge / Brave / Arc — built for Proxy SwitchyOmega 3, Clash / Mihomo split-tunneling, and PAC auto-switch.
+  <strong>完全独立运行的实时请求出口国旗扩展（Chromium / Manifest V3）</strong><br />
+  Standalone real-time per-tab outbound exit country flag extension for Chrome / Edge / Brave / Arc — automatically adapts to direct connections, proxies, split-tunneling rules, and PAC scripts.
 </p>
 
 ---
@@ -15,11 +15,13 @@
 
 传统的「网站服务器国旗」类扩展显示的是**目标网站服务器所在国家**（例如访问 `ip.me` 时显示瑞士 🇨🇭，因为网站托管在瑞士）。
 
-而日常配合 **Proxy SwitchyOmega 3 (ZeroOmega)**、**Clash / Mihomo / Clash Verge**、**Sing-box** 或 **V2Ray / Xray** 使用代理时，我们真正关心的是：**当前这个标签页的流量，究竟是从哪个国家/地区的出口发出去的？**
+而在使用本地代理、规则分流（如 Clash / Mihomo / Sing-box / V2Ray / VPN）或浏览器代理切换工具（如 Proxy SwitchyOmega）时，我们真正关心的是：**当前这个标签页的流量，究竟是从哪个国家/地区的出口发出去的？**
 
-- 访问 `ip.me` / `github.com` / `chatgpt.com` → 走代理节点 → 工具栏显示 **🇯🇵 日本**（或你的当前代理节点国旗）
-- 访问 `baidu.com` / `bilibili.com` / 国内站点 → 命中 Clash / PAC 分流直连 → 工具栏实时显示 **🇨🇳 中国**（你的本地原始出口国旗）
-- 在 **Proxy SwitchyOmega 3** 中一键切换 `直接连接` / `Clash 代理` / `自动切换 PAC` / `全局代理` → 扩展通过 `chrome.proxy.settings.onChange` **毫秒级感知变化**并刷新出口国旗
+**ProxyExitFlag 完全独立运行，不依赖任何第三方代理插件**：
+
+- 访问 `ip.me` / `github.com` / `chatgpt.com` → 流量走代理出口 → 工具栏显示 **🇯🇵 日本**（当前实际出站地区国旗）
+- 访问 `baidu.com` / `bilibili.com` / 国内站点 → 命中本地直连分流 → 工具栏实时显示 **🇨🇳 中国**（本地原始出口地区国旗）
+- 无论通过系统设置、浏览器代理切换工具还是上游代理客户端切换代理/节点 → 扩展自动感知浏览器代理状态变化并定时/按需重新探测出口，无需任何手工联动
 - 同时在弹窗底部折叠保留了**目标网站服务器归属地、A/AAAA 记录、CNAME 与一键 PING/TCP 测试**，方便一眼对比「我的出口」与「目标服务器」
 
 ---
@@ -47,11 +49,11 @@
 
 ## 核心特性 / Features
 
-- **Proxy SwitchyOmega 3 原生联动**：监听 `chrome.proxy.settings.onChange`，切换情景模式（直接连接 / 固定代理 / PAC 自动切换 / 系统代理）时自动作废旧缓存并立即重新探测。
+- **完全独立运行，零外部依赖**：仅使用浏览器标准 `chrome.proxy` 与 `webRequest` API 自动感知网络路由变化，兼容直连、系统代理、PAC 与各类浏览器代理管理扩展，无需与任何特定插件绑定。
 - **双出口并行探测（自动识别分流 vs 全局）**：并行探测海外出口（`IP.SB` → `ipwho.is` → `ipinfo.io` → `Cloudflare Trace`）与国内直连出口（`网易定位` → `Bilibili` → `腾讯定位` → `IPIP.NET`）：
   - 两者 IP 一致 → 精准判定为**统一出口 / 全局代理 / 浏览器直连**
   - 两者 IP 不同 → 自动进入**分流模式**，结合 Chrome 代理规则、TCP 对端 IP、常见域名表与目标服务器 `GEOIP` 动态判定当前标签页走直连还是代理
-- **MV3 安全沙箱 PAC 执行器**：内置符合 Manifest V3 规范的 `offscreen` + `sandbox` 页面，在零扩展权限的隔离沙箱内直接执行 SwitchyOmega Auto Switch 的 `FindProxyForURL(url, host)`，精确读取每个标签页的 PAC 决策（`DIRECT` / `PROXY` / `SOCKS5`）。
+- **MV3 安全沙箱 PAC 执行器**：内置符合 Manifest V3 规范的 `offscreen` + `sandbox` 页面，在零扩展权限的隔离沙箱内直接执行当前浏览器的 PAC 脚本 `FindProxyForURL(url, host)`，精确读取每个标签页的 PAC 路由决策（`DIRECT` / `PROXY` / `SOCKS5`）。
 - **Fake-IP / TUN 模式识别**：识别 Clash / Mihomo / Sing-box 的 Fake-IP 网段（`198.18.0.0/15`、`fc00::/18`）与本地代理回环对端。
 - **可选 Clash / Mihomo 外部控制器精准模式**：在设置中一键探测或填写 External Controller 地址与 Secret 后，直接读取 `/connections` 实时匹配规则与策略组链路（如 `DOMAIN-SUFFIX(chatgpt.com) → 🇺🇸 美国节点`），**支持多地区分流节点精确显示不同国旗**。
 - **单域名一键覆盖**：在弹窗内可直接对当前域名一键切换 `自动 / 直连 / 代理`。
