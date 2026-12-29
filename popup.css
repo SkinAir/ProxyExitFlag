@@ -398,6 +398,191 @@ body {
   color: var(--text);
 }
 
+/* IP Purity monitor card */
+.purity-card {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.purity-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.purity-head-left {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.purity-pill {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.purity-pill.excellent {
+  color: var(--direct);
+  background: var(--direct-soft);
+  border-color: var(--direct-border);
+}
+
+.purity-pill.good {
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+}
+
+.purity-pill.moderate {
+  color: var(--warn);
+  background: var(--warn-soft);
+  border-color: var(--warn-border);
+}
+
+.purity-pill.high_risk {
+  color: var(--danger);
+  background: var(--danger-soft);
+  border-color: transparent;
+}
+
+.mini-btn {
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: all 0.12s ease;
+}
+
+.mini-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.mini-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.purity-bar-track {
+  height: 5px;
+  border-radius: 999px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  overflow: hidden;
+}
+
+.purity-bar-fill {
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  background: var(--border-strong);
+  transition: width 0.25s ease, background-color 0.2s ease;
+}
+
+.purity-bar-fill.excellent {
+  background: var(--direct);
+}
+
+.purity-bar-fill.good {
+  background: var(--accent);
+}
+
+.purity-bar-fill.moderate {
+  background: var(--warn);
+}
+
+.purity-bar-fill.high_risk {
+  background: var(--danger);
+}
+
+.purity-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.p-tag {
+  font-size: 11px;
+  font-weight: 500;
+  padding: 1px 7px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+  color: var(--text-secondary);
+}
+
+.p-tag.good {
+  color: var(--direct);
+  background: var(--direct-soft);
+  border-color: var(--direct-border);
+}
+
+.p-tag.info {
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+}
+
+.p-tag.warn {
+  color: var(--warn);
+  background: var(--warn-soft);
+  border-color: var(--warn-border);
+}
+
+.purity-sources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.source-chip {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-secondary);
+  font-size: 10.5px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  transition: all 0.12s ease;
+}
+
+.source-chip:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.source-chip strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.purity-hits {
+  font-size: 11px;
+  color: var(--warn);
+  background: var(--warn-soft);
+  border: 1px solid var(--warn-border);
+  border-radius: 7px;
+  padding: 4px 8px;
+  line-height: 1.4;
+  word-break: break-word;
+}
+
 /* Segmented display-correction control */
 .override-wrap {
   display: inline-flex;
@@ -659,18 +844,18 @@ body {
 
 /* Settings view */
 .settings-view .stack {
-  gap: 8px;
+  gap: 7px;
 }
 
 .settings-view .card {
-  padding: 9px 11px;
+  padding: 8px 10px;
 }
 
 .settings-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 8px;
+  margin-bottom: 7px;
 }
 
 .settings-header h2 {
@@ -747,6 +932,19 @@ body {
   min-width: 68px;
 }
 
+.select-input.compact-wide {
+  min-width: 124px;
+  font-size: 11px;
+  padding: 4px 6px;
+}
+
+.purity-setting-right {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-shrink: 0;
+}
+
 .btn-secondary {
   flex-shrink: 0;
   border: 1px solid var(--border-strong);
@@ -810,8 +1008,8 @@ body {
 }
 
 .setting-row + .setting-row {
-  margin-top: 8px;
-  padding-top: 8px;
+  margin-top: 7px;
+  padding-top: 7px;
   border-top: 1px dashed var(--border);
 }
 

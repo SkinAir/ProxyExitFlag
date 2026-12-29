@@ -3,11 +3,13 @@ import { BUNDLED_FLAGS, getFlagIconPath } from "./lib/countries.js";
 import { extractHostname, isLocalHostname, isPrivateOrLocalIP, parseUrlSafe } from "./lib/net-utils.js";
 import { probeDualExits, queryDnsRecords, queryGeoIp } from "./lib/probes.js";
 import { normalizeProxyConfig } from "./lib/proxy-matcher.js";
+import { checkIpPurity } from "./lib/purity.js";
 import { resolveTabRoute } from "./lib/route-engine.js";
 import { findUserOverride, normalizeOverridePattern } from "./lib/split-rules.js";
 
 const ALARM_NAME = "proxy-exit-flag-refresh";
 const TARGET_CACHE_TTL_MS = 10 * 60 * 1000;
+const PURITY_CACHE_TTL_MS = 30 * 60 * 1000;
 const CLASH_CACHE_TTL_MS = 2500;
 const FOCUS_REFRESH_MIN_AGE_MS = 8000;
 const NAV_REFRESH_MIN_AGE_MS = 15000;
@@ -15,6 +17,8 @@ const NAV_REFRESH_MIN_AGE_MS = 15000;
 const DEFAULT_SETTINGS = {
   autoRefreshSeconds: 30,
   showRouteBadge: false,
+  purityEnabled: true,
+  purityProvider: "auto",
   clashEnabled: false,
   clashControllerUrl: "http://127.0.0.1:9090",
   clashSecret: "",
@@ -35,6 +39,8 @@ let memClashSnapshot = null;
 const tabPeerMap = new Map();       // tabId -> { hostname, ip, ts }
 const targetCache = new Map();      // hostname -> { data, ts }
 const pendingTargetLookups = new Map();
+const purityCache = new Map();      // `${ip}#${provider}` -> { data, ts }
+const pendingPurityLookups = new Map();
 
 // ---------- Settings & Session Persistence ----------
 
@@ -71,7 +77,7 @@ async function saveSettings(partial) {
 async function restoreSessionState() {
   if (memProbeState) return;
   try {
-    const data = await chrome.storage.session.get(["probeState", "tabPeers"]);
+    const data = await chrome.storage.session.get(["probeState", "tabPeers", "purityCache"]);
     if (data.probeState && !memProbeState) {
       memProbeState = data.probeState;
     }
@@ -83,8 +89,70 @@ async function restoreSessionState() {
         }
       }
     }
+    if (data.purityCache && typeof data.purityCache === "object") {
+      const now = Date.now();
+      for (const [k, v] of Object.entries(data.purityCache)) {
+        if (v && v.ts && now - v.ts < PURITY_CACHE_TTL_MS && !purityCache.has(k)) {
+          purityCache.set(k, v);
+        }
+      }
+    }
   } catch {
     // storage.session unavailable
+  }
+}
+
+async function persistPurityCache() {
+  try {
+    // Keep at most 24 most recent entries
+    const entries = Array.from(purityCache.entries())
+      .sort((a, b) => (b[1].ts || 0) - (a[1].ts || 0))
+      .slice(0, 24);
+    await chrome.storage.session.set({ purityCache: Object.fromEntries(entries) });
+  } catch {
+    // ignore
+  }
+}
+
+async function getIpPurityReport(ip, { force = false } = {}) {
+  await restoreSessionState();
+  const settings = await loadSettings();
+  if (!settings.purityEnabled) {
+    return { status: "disabled", ip: ip || "" };
+  }
+  if (!ip) {
+    return { status: "unsupported", ip: "" };
+  }
+
+  const provider = settings.purityProvider || "auto";
+  const cacheKey = `${ip}#${provider}`;
+
+  if (!force) {
+    const cached = purityCache.get(cacheKey);
+    if (cached && Date.now() - cached.ts < PURITY_CACHE_TTL_MS) {
+      return { ...cached.data, fromCache: true };
+    }
+  }
+
+  const inflightKey = force ? `${cacheKey}#force` : cacheKey;
+  if (pendingPurityLookups.has(inflightKey)) {
+    return pendingPurityLookups.get(inflightKey);
+  }
+
+  const promise = (async () => {
+    const report = await checkIpPurity(ip, provider);
+    if (report && report.status === "ok") {
+      purityCache.set(cacheKey, { data: report, ts: Date.now() });
+      persistPurityCache();
+    }
+    return { ...report, fromCache: false };
+  })();
+
+  pendingPurityLookups.set(inflightKey, promise);
+  try {
+    return await promise;
+  } finally {
+    pendingPurityLookups.delete(inflightKey);
   }
 }
 
@@ -630,6 +698,12 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         return;
       }
 
+      if (message.type === "GET_IP_PURITY") {
+        const report = await getIpPurityReport(message.ip, { force: Boolean(message.force) });
+        sendResponse(report);
+        return;
+      }
+
       if (message.type === "GET_SETTINGS") {
         const settings = await loadSettings();
         sendResponse({ ok: true, settings });
@@ -637,7 +711,11 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       }
 
       if (message.type === "SAVE_SETTINGS") {
+        const prev = await loadSettings();
         const next = await saveSettings(message.settings || {});
+        if (prev.purityProvider !== next.purityProvider) {
+          purityCache.clear();
+        }
         memClashSnapshot = null;
         await refreshActiveTabs({ forceProbe: false });
         sendResponse({ ok: true, settings: next });

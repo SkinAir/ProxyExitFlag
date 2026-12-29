@@ -35,6 +35,14 @@ const directExitLatency = document.getElementById("directExitLatency");
 const unifiedBanner = document.getElementById("unifiedBanner");
 const unifiedBannerText = document.getElementById("unifiedBannerText");
 
+const purityCard = document.getElementById("purityCard");
+const purityScorePill = document.getElementById("purityScorePill");
+const recheckPurityBtn = document.getElementById("recheckPurityBtn");
+const purityBarFill = document.getElementById("purityBarFill");
+const purityTags = document.getElementById("purityTags");
+const puritySources = document.getElementById("puritySources");
+const purityHits = document.getElementById("purityHits");
+
 const domainText = document.getElementById("domainText");
 const routeReasonText = document.getElementById("routeReasonText");
 const chromeProxyText = document.getElementById("chromeProxyText");
@@ -65,6 +73,8 @@ const testClashBtn = document.getElementById("testClashBtn");
 const clashTestStatus = document.getElementById("clashTestStatus");
 const autoRefreshSelect = document.getElementById("autoRefreshSelect");
 const showBadgeInput = document.getElementById("showBadgeInput");
+const purityEnabledInput = document.getElementById("purityEnabledInput");
+const purityProviderSelect = document.getElementById("purityProviderSelect");
 const newOverrideDomain = document.getElementById("newOverrideDomain");
 const newOverrideMode = document.getElementById("newOverrideMode");
 const addOverrideBtn = document.getElementById("addOverrideBtn");
@@ -75,6 +85,7 @@ const saveStatus = document.getElementById("saveStatus");
 let currentRouteData = null;
 let currentSettings = null;
 let draftOverrides = {};
+let purityRequestSeq = 0;
 
 // ---------- Helpers ----------
 
@@ -169,6 +180,134 @@ function setLoading(loading) {
     routeBadge.className = "route-pill";
     exitLocationSub.textContent = "正在并行探测代理与本地出口";
   }
+}
+
+// ---------- Purity Monitor Rendering ----------
+
+function setPurityLoading(ip) {
+  purityCard.classList.remove("hidden");
+  recheckPurityBtn.disabled = true;
+  recheckPurityBtn.textContent = "检测中...";
+  purityScorePill.textContent = "检测中...";
+  purityScorePill.className = "purity-pill";
+  purityBarFill.style.width = "0%";
+  purityBarFill.className = "purity-bar-fill";
+  purityTags.innerHTML = "";
+  const tip = document.createElement("span");
+  tip.className = "p-tag";
+  tip.textContent = `正在查询 ${ip} 的官方信誉与纯净度...`;
+  purityTags.appendChild(tip);
+  puritySources.innerHTML = "";
+  purityHits.classList.add("hidden");
+}
+
+function renderPurityReport(report) {
+  recheckPurityBtn.disabled = false;
+  recheckPurityBtn.textContent = "重测";
+
+  if (!report || report.status === "disabled" || report.status === "unsupported") {
+    purityCard.classList.add("hidden");
+    return;
+  }
+
+  purityCard.classList.remove("hidden");
+
+  if (report.status !== "ok" || typeof report.purityScore !== "number") {
+    purityScorePill.textContent = "暂不可用";
+    purityScorePill.className = "purity-pill";
+    purityBarFill.style.width = "0%";
+    purityBarFill.className = "purity-bar-fill";
+    purityTags.innerHTML = "";
+    const errTag = document.createElement("span");
+    errTag.className = "p-tag warn";
+    errTag.textContent = "纯净度接口暂未响应，可点击右侧重测";
+    purityTags.appendChild(errTag);
+    puritySources.innerHTML = "";
+    purityHits.classList.add("hidden");
+    return;
+  }
+
+  const level = report.level || "unknown";
+  purityScorePill.textContent = `${report.purityScore}/100 · ${report.levelLabel}`;
+  purityScorePill.className = `purity-pill ${level}`;
+
+  purityBarFill.style.width = `${Math.max(4, report.purityScore)}%`;
+  purityBarFill.className = `purity-bar-fill ${level}`;
+
+  // Attribute tags
+  purityTags.innerHTML = "";
+  const addTag = (text, cls = "") => {
+    const el = document.createElement("span");
+    el.className = `p-tag ${cls}`.trim();
+    el.textContent = text;
+    purityTags.appendChild(el);
+  };
+
+  if (report.ipTypeLabel) {
+    addTag(report.ipTypeLabel, report.isResidential === true ? "good" : report.isResidential === false ? "warn" : "");
+  }
+  if (report.isNative === true) {
+    addTag("原生 IP", "info");
+  } else if (report.isNative === false) {
+    addTag("广播 IP", "warn");
+  }
+  if (report.checkedCount > 0) {
+    const hitCount = Array.isArray(report.hits) ? report.hits.length : 0;
+    const clearCount = Math.max(0, report.checkedCount - hitCount);
+    if (hitCount === 0) {
+      addTag(`风控库 ${clearCount}/${report.checkedCount} 通过`, "good");
+    } else {
+      addTag(`风控库 ${clearCount}/${report.checkedCount} 通过 · 命中 ${hitCount} 项`, "warn");
+    }
+  }
+
+  // Multi-source comparison pills
+  puritySources.innerHTML = "";
+  for (const s of report.sources || []) {
+    const chip = document.createElement("button");
+    chip.type = "button";
+    chip.className = "source-chip";
+    chip.title = `点击打开 ${s.providerName} 官网查看完整报告`;
+    const nameEl = document.createElement("strong");
+    nameEl.textContent = s.providerName;
+    const metricEl = document.createElement("span");
+    metricEl.textContent = s.metricLabel;
+    chip.appendChild(nameEl);
+    chip.appendChild(metricEl);
+    if (s.detailUrl) {
+      chip.addEventListener("click", () => chrome.tabs.create({ url: s.detailUrl }));
+    }
+    puritySources.appendChild(chip);
+  }
+
+  // Flagged hits / IPOK multi-engine breakdown
+  const hitNames = (report.hits || []).map((h) => h.source).filter(Boolean);
+  const contribList = (report.contributors || []).slice(0, 6).map((c) => `${c.source}:${c.risk}`);
+  const detailLines = [];
+  if (hitNames.length > 0) {
+    detailLines.push(`风险命中：${hitNames.join("、")}`);
+  }
+  if (contribList.length > 0) {
+    detailLines.push(`多库风险分：${contribList.join(" · ")}`);
+  }
+  if (detailLines.length > 0) {
+    purityHits.classList.remove("hidden");
+    purityHits.textContent = detailLines.join(" ｜ ");
+  } else {
+    purityHits.classList.add("hidden");
+  }
+}
+
+async function fetchAndRenderPurity(ip, { force = false } = {}) {
+  if (!ip || (currentSettings && currentSettings.purityEnabled === false)) {
+    purityCard.classList.add("hidden");
+    return;
+  }
+  const reqId = ++purityRequestSeq;
+  setPurityLoading(ip);
+  const report = await sendBgMessage({ type: "GET_IP_PURITY", ip, force });
+  if (reqId !== purityRequestSeq) return;
+  renderPurityReport(report);
 }
 
 // ---------- Render Main Route View ----------
@@ -321,6 +460,13 @@ function renderRoute(data) {
 
   renderDualExits(data);
 
+  // Kick off async IP purity check for current exit IP (cached 30 min per IP)
+  if (exit.ip && data.routeKind !== "lan" && (!currentSettings || currentSettings.purityEnabled !== false)) {
+    fetchAndRenderPurity(exit.ip, { force: Boolean(data._forcePurity) });
+  } else {
+    purityCard.classList.add("hidden");
+  }
+
   // Domain & inline override control
   domainText.textContent = data.hostname || "-";
   const activeMode = data.userOverride ? data.userOverride.mode : "auto";
@@ -427,6 +573,8 @@ async function openSettings() {
   clashSecretInput.value = s.clashSecret || "";
   autoRefreshSelect.value = String(s.autoRefreshSeconds ?? 30);
   showBadgeInput.checked = Boolean(s.showRouteBadge);
+  purityEnabledInput.checked = s.purityEnabled !== false;
+  purityProviderSelect.value = s.purityProvider || "auto";
   draftOverrides = { ...(s.domainOverrides || {}) };
   clashTestStatus.textContent = "";
   clashTestStatus.className = "test-status";
@@ -448,10 +596,14 @@ async function loadTabRoute(force = false) {
   setLoading(true);
   const res = await sendBgMessage({ type: force ? "REFRESH_TAB_ROUTE" : "GET_TAB_ROUTE" });
   setLoading(false);
-  renderRoute(res);
+  renderRoute(res ? { ...res, _forcePurity: force } : res);
 }
 
 refreshBtn.addEventListener("click", () => loadTabRoute(true));
+recheckPurityBtn.addEventListener("click", () => {
+  const ip = currentRouteData && currentRouteData.exit && currentRouteData.exit.ip;
+  if (ip) fetchAndRenderPurity(ip, { force: true });
+});
 settingsBtn.addEventListener("click", () => openSettings());
 backBtn.addEventListener("click", () => closeSettings());
 
@@ -516,6 +668,8 @@ saveSettingsBtn.addEventListener("click", async () => {
     clashSecret: clashSecretInput.value.trim(),
     autoRefreshSeconds: Number(autoRefreshSelect.value),
     showRouteBadge: showBadgeInput.checked,
+    purityEnabled: purityEnabledInput.checked,
+    purityProvider: purityProviderSelect.value,
     domainOverrides: { ...draftOverrides },
   };
   const res = await sendBgMessage({ type: "SAVE_SETTINGS", settings: payload });

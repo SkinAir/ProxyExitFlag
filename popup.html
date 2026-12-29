@@ -91,6 +91,25 @@
           <span id="unifiedBannerText">国内与海外探测出口一致，当前为全流量统一出口</span>
         </section>
 
+        <!-- IP 纯净度监测卡片 -->
+        <section id="purityCard" class="card purity-card hidden">
+          <div class="purity-head">
+            <div class="purity-head-left">
+              <span class="section-label">IP 纯净度监测</span>
+              <span id="purityScorePill" class="purity-pill">检测中...</span>
+            </div>
+            <button id="recheckPurityBtn" class="mini-btn" type="button" title="跳过缓存重新检测当前出口 IP 纯净度">重测</button>
+          </div>
+
+          <div class="purity-bar-track">
+            <div id="purityBarFill" class="purity-bar-fill"></div>
+          </div>
+
+          <div id="purityTags" class="purity-tags"></div>
+          <div id="puritySources" class="purity-sources"></div>
+          <div id="purityHits" class="purity-hits hidden"></div>
+        </section>
+
         <!-- 当前标签页路由详情 -->
         <section class="card">
           <div class="card-head-row">
@@ -218,9 +237,9 @@
           </div>
         </section>
 
-        <!-- 常规显示与刷新 -->
+        <!-- 常规显示、刷新与纯净度 -->
         <section class="card">
-          <div class="section-label" style="margin-bottom: 10px;">刷新与图标显示</div>
+          <div class="section-label" style="margin-bottom: 8px;">刷新、显示与纯净度监测</div>
 
           <div class="setting-row">
             <div>
@@ -244,6 +263,26 @@
               <input type="checkbox" id="showBadgeInput">
               <span class="slider"></span>
             </label>
+          </div>
+
+          <div class="setting-row">
+            <div>
+              <div class="setting-name">IP 纯净度监测（免费官方接口）</div>
+              <div class="hint-text">打开弹窗时按需检测当前出口 IP 纯净度，同 IP 缓存 30 分钟</div>
+            </div>
+            <div class="purity-setting-right">
+              <select id="purityProviderSelect" class="select-input compact-wide" title="选择免费官方纯净度数据源">
+                <option value="auto">自动 (IPPure 双源)</option>
+                <option value="all">全源 (+IPOK 9源)</option>
+                <option value="ippure_io">仅 IPPure.io</option>
+                <option value="ippure_com">仅 IPPure.com</option>
+                <option value="ipok">仅 IPOK (9源)</option>
+              </select>
+              <label class="switch">
+                <input type="checkbox" id="purityEnabledInput">
+                <span class="slider"></span>
+              </label>
+            </div>
           </div>
         </section>
 
