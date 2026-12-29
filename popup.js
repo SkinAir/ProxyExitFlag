@@ -51,6 +51,7 @@ const chromeProxyText = document.getElementById("chromeProxyText");
 const tcpPeerText = document.getElementById("tcpPeerText");
 const clashChainRow = document.getElementById("clashChainRow");
 const clashChainText = document.getElementById("clashChainText");
+const webrtcQuickBtn = document.getElementById("webrtcQuickBtn");
 const overrideButtons = Array.from(document.querySelectorAll(".seg-btn[data-override]"));
 
 const targetServerDetails = document.getElementById("targetServerDetails");
@@ -78,6 +79,8 @@ const autoRefreshSelect = document.getElementById("autoRefreshSelect");
 const showBadgeInput = document.getElementById("showBadgeInput");
 const purityEnabledInput = document.getElementById("purityEnabledInput");
 const purityProviderSelect = document.getElementById("purityProviderSelect");
+const webrtcPolicySelect = document.getElementById("webrtcPolicySelect");
+const webrtcSettingHint = document.getElementById("webrtcSettingHint");
 const newOverrideDomain = document.getElementById("newOverrideDomain");
 const newOverrideMode = document.getElementById("newOverrideMode");
 const addOverrideBtn = document.getElementById("addOverrideBtn");
@@ -87,6 +90,7 @@ const saveStatus = document.getElementById("saveStatus");
 
 let currentRouteData = null;
 let currentSettings = null;
+let currentWebRtcStatus = null;
 let draftOverrides = {};
 let purityRequestSeq = 0;
 
@@ -461,10 +465,54 @@ function renderTargetServer(targetInfo) {
   targetMetaText.textContent = metaParts.join(" · ");
 }
 
+function renderWebRtcStatus(status) {
+  currentWebRtcStatus = status || null;
+  if (!webrtcQuickBtn) return;
+
+  if (!status || !status.available) {
+    webrtcQuickBtn.textContent = "不可用";
+    webrtcQuickBtn.className = "webrtc-chip";
+    webrtcQuickBtn.disabled = true;
+    webrtcQuickBtn.title = (status && status.statusHint) || "当前浏览器不支持 WebRTC 隐私策略 API";
+    return;
+  }
+
+  webrtcQuickBtn.disabled = false;
+  if (status.controlledByOther) {
+    webrtcQuickBtn.textContent = status.shortLabel || "⚠ 被其他扩展接管";
+    webrtcQuickBtn.className = "webrtc-chip warn";
+    webrtcQuickBtn.title = status.statusHint || "当前正被其他 WebRTC 扩展接管";
+  } else if (status.desiredPolicy && status.desiredPolicy !== "off" && status.controlledByThis) {
+    webrtcQuickBtn.textContent = status.shortLabel || "已开启";
+    webrtcQuickBtn.className = "webrtc-chip active";
+    webrtcQuickBtn.title = `${status.statusHint}（点击关闭，或在设置中切换档位）`;
+  } else {
+    webrtcQuickBtn.textContent = "未开启 · 点击开启";
+    webrtcQuickBtn.className = "webrtc-chip";
+    webrtcQuickBtn.title = "点击一键开启严格 WebRTC 防 IP 泄漏（禁用非代理 UDP）";
+  }
+
+  if (webrtcSettingHint) {
+    if (status.controlledByOther) {
+      webrtcSettingHint.textContent = status.statusHint;
+      webrtcSettingHint.className = "hint-text warn";
+    } else if (status.desiredPolicy && status.desiredPolicy !== "off" && status.controlledByThis) {
+      webrtcSettingHint.textContent = `✓ ${status.statusHint}`;
+      webrtcSettingHint.className = "hint-text ok";
+    } else {
+      webrtcSettingHint.textContent = "基于 Chromium 原生隐私策略，零常驻内存";
+      webrtcSettingHint.className = "hint-text";
+    }
+  }
+}
+
 function renderRoute(data) {
   currentRouteData = data;
   if (data && data.settings) {
     currentSettings = data.settings;
+  }
+  if (data && data.webrtcStatus) {
+    renderWebRtcStatus(data.webrtcStatus);
   }
 
   if (!data || data.status === "unsupported") {
@@ -629,6 +677,10 @@ async function openSettings() {
   const savedProvider = s.purityProvider || "auto";
   purityProviderSelect.value =
     savedProvider === "all" ? "with_blacklist" : savedProvider === "ipok" ? "auto" : savedProvider;
+  webrtcPolicySelect.value = s.webrtcPolicy || "off";
+  if (res && res.webrtcStatus) {
+    renderWebRtcStatus(res.webrtcStatus);
+  }
   draftOverrides = { ...(s.domainOverrides || {}) };
   clashTestStatus.textContent = "";
   clashTestStatus.className = "test-status";
@@ -677,6 +729,23 @@ recheckPurityBtn.addEventListener("click", () => {
 deepPurityBtn.addEventListener("click", () => {
   const ip = currentRouteData && currentRouteData.exit && currentRouteData.exit.ip;
   if (ip) fetchAndRenderPurity(ip, { force: true, deepVerify: true });
+});
+webrtcQuickBtn.addEventListener("click", async () => {
+  if (currentWebRtcStatus && currentWebRtcStatus.controlledByOther) {
+    openSettings();
+    return;
+  }
+  const active =
+    currentWebRtcStatus &&
+    currentWebRtcStatus.desiredPolicy &&
+    currentWebRtcStatus.desiredPolicy !== "off" &&
+    currentWebRtcStatus.controlledByThis;
+  const nextPolicy = active ? "off" : "disable_non_proxied_udp";
+  const res = await sendBgMessage({ type: "SET_WEBRTC_POLICY", policy: nextPolicy });
+  if (res && res.ok) {
+    if (res.settings) currentSettings = res.settings;
+    if (res.webrtcStatus) renderWebRtcStatus(res.webrtcStatus);
+  }
 });
 settingsBtn.addEventListener("click", () => openSettings());
 backBtn.addEventListener("click", () => closeSettings());
@@ -751,6 +820,7 @@ saveSettingsBtn.addEventListener("click", async () => {
     showRouteBadge: showBadgeInput.checked,
     purityEnabled: purityEnabledInput.checked,
     purityProvider: purityProviderSelect.value,
+    webrtcPolicy: webrtcPolicySelect.value,
     domainOverrides: { ...draftOverrides },
   };
   const res = await sendBgMessage({ type: "SAVE_SETTINGS", settings: payload });

@@ -6,6 +6,7 @@ import { describeChromeProxyForUrl, normalizeProxyConfig } from "./lib/proxy-mat
 import { checkIpPurity } from "./lib/purity.js";
 import { resolveTabRoute } from "./lib/route-engine.js";
 import { findUserOverride, normalizeOverridePattern } from "./lib/split-rules.js";
+import { applyWebRtcPolicy, normalizeWebRtcPolicy, readWebRtcStatus } from "./lib/webrtc.js";
 
 const ALARM_NAME = "proxy-exit-flag-refresh";
 const TARGET_CACHE_TTL_MS = 10 * 60 * 1000;
@@ -26,6 +27,7 @@ const DEFAULT_SETTINGS = {
   purityEnabled: true,
   purityProvider: "auto",
   pinTargetServerExpanded: false,
+  webrtcPolicy: "off",
   clashEnabled: false,
   clashControllerUrl: "http://127.0.0.1:9090",
   clashSecret: "",
@@ -747,12 +749,18 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
 // 6. Lifecycle init
 chrome.runtime.onInstalled.addListener(async () => {
   const settings = await loadSettings();
+  if (settings.webrtcPolicy && settings.webrtcPolicy !== "off") {
+    await applyWebRtcPolicy(settings.webrtcPolicy);
+  }
   await syncRefreshAlarm(settings);
   await refreshActiveTabs({ forceProbe: true });
 });
 
 chrome.runtime.onStartup.addListener(async () => {
   const settings = await loadSettings();
+  if (settings.webrtcPolicy && settings.webrtcPolicy !== "off") {
+    await applyWebRtcPolicy(settings.webrtcPolicy);
+  }
   await syncRefreshAlarm(settings);
   await refreshActiveTabs({ forceProbe: true });
 });
@@ -776,7 +784,8 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
           includeTarget: true,
         });
         const settings = await loadSettings();
-        sendResponse({ ...result, settings });
+        const webrtcStatus = await readWebRtcStatus(settings.webrtcPolicy);
+        sendResponse({ ...result, settings, webrtcStatus });
         return;
       }
 
@@ -789,28 +798,46 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         return;
       }
 
+      if (message.type === "SET_WEBRTC_POLICY") {
+        const policy = normalizeWebRtcPolicy(message.policy);
+        const next = await saveSettings({ webrtcPolicy: policy });
+        const webrtcStatus = await applyWebRtcPolicy(policy);
+        sendResponse({ ok: true, settings: next, webrtcStatus });
+        return;
+      }
+
       if (message.type === "GET_SETTINGS") {
         const settings = await loadSettings();
-        sendResponse({ ok: true, settings });
+        const webrtcStatus = await readWebRtcStatus(settings.webrtcPolicy);
+        sendResponse({ ok: true, settings, webrtcStatus });
         return;
       }
 
       if (message.type === "SAVE_SETTINGS") {
         const prev = await loadSettings();
-        const next = await saveSettings(message.settings || {});
+        const patch = { ...(message.settings || {}) };
+        if ("webrtcPolicy" in patch) {
+          patch.webrtcPolicy = normalizeWebRtcPolicy(patch.webrtcPolicy);
+        }
+        const next = await saveSettings(patch);
+        let webrtcStatus = null;
+        if ("webrtcPolicy" in patch) {
+          webrtcStatus = await applyWebRtcPolicy(next.webrtcPolicy);
+        } else {
+          webrtcStatus = await readWebRtcStatus(next.webrtcPolicy);
+        }
         if (prev.purityProvider !== next.purityProvider) {
           purityCache.clear();
           chrome.storage.session.remove("purityCache").catch(() => {});
         }
         memClashSnapshot = null;
-        const onlyUiPinChanged =
-          message.settings &&
-          Object.keys(message.settings).length === 1 &&
-          "pinTargetServerExpanded" in message.settings;
-        if (!onlyUiPinChanged) {
+        const onlyUiOrPrivacyChanged =
+          patch &&
+          Object.keys(patch).every((k) => k === "pinTargetServerExpanded" || k === "webrtcPolicy");
+        if (!onlyUiOrPrivacyChanged) {
           await refreshActiveTabs({ forceProbe: false });
         }
-        sendResponse({ ok: true, settings: next });
+        sendResponse({ ok: true, settings: next, webrtcStatus });
         return;
       }
 

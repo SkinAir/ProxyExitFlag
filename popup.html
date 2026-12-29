@@ -152,6 +152,12 @@
               <span class="kv-key">Clash 链路</span>
               <span class="kv-val" id="clashChainText">-</span>
             </div>
+            <div class="kv-row kv-row-center" id="webrtcRow">
+              <span class="kv-key">WebRTC 防护</span>
+              <div class="kv-val webrtc-inline">
+                <button id="webrtcQuickBtn" class="webrtc-chip" type="button" title="点击快速开启/关闭 WebRTC 严格防 IP 泄漏（更多档位见设置）">未开启</button>
+              </div>
+            </div>
           </div>
         </section>
 
@@ -252,9 +258,9 @@
           </div>
         </section>
 
-        <!-- 常规显示、刷新与纯净度 -->
+        <!-- 常规显示、刷新与隐私防护 -->
         <section class="card">
-          <div class="section-label" style="margin-bottom: 8px;">刷新、显示与纯净度监测</div>
+          <div class="section-label" style="margin-bottom: 8px;">刷新、显示与隐私防护</div>
 
           <div class="setting-row">
             <div>
@@ -298,6 +304,19 @@
                 <span class="slider"></span>
               </label>
             </div>
+          </div>
+
+          <div class="setting-row">
+            <div>
+              <div class="setting-name">WebRTC 防 IP 泄漏（原生 API）</div>
+              <div class="hint-text" id="webrtcSettingHint">基于 Chromium 原生隐私策略，零常驻内存</div>
+            </div>
+            <select id="webrtcPolicySelect" class="select-input compact-wide" title="选择 WebRTC IP 处理策略">
+              <option value="off">关闭（不接管）</option>
+              <option value="disable_non_proxied_udp">严格 · 禁非代理 UDP</option>
+              <option value="default_public_interface_only">平衡 · 仅公网接口</option>
+              <option value="default_public_and_private_interfaces">宽松 · 默认路由</option>
+            </select>
           </div>
         </section>
 

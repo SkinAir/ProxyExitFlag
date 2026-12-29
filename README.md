@@ -5,8 +5,8 @@
 </p>
 
 <p align="center">
-  <strong>完全独立运行的实时请求出口国旗 & IP 纯净度监测扩展（Chromium / Manifest V3）</strong><br />
-  Standalone real-time per-tab outbound exit country flag & multi-source free IP purity monitor for Chrome / Edge / Brave / Arc.
+  <strong>完全独立运行的实时请求出口国旗、IP 纯净度与 WebRTC 防泄漏扩展（Chromium / Manifest V3）</strong><br />
+  Standalone real-time per-tab outbound exit country flag, keyless IP purity monitor & native WebRTC leak prevention for Chrome / Edge / Brave / Arc.
 </p>
 
 ---
@@ -64,6 +64,9 @@
 - **权威多源免 Key IP 纯净度监测（零付费 / 零 API Key 配置）**：打开弹窗时按需检测当前出口 IP 纯净度，统一以直观百分比与渐变进度条呈现（越高越绿越纯净），同 IP 缓存 30 分钟：
   - **默认权威双源**：并行调用 **`IPPure.com`**（`my.ippure.com/v1/info`，欺诈风险分 + 住宅/广播属性）与 **`proxycheck.io`**（老牌商业风控库，风险分 + 机房/VPN/代理判定 + 同网段活跃设备数），保守取信避免将机房 IP 误标为住宅；异常时自动回退至 `IPPure.io`。
   - **可选黑名单补充 & 按需深度核验**：设置中可切换附带 **`IPPure.io`** 18–22 项公开黑名单明细，弹窗内提供 **「深度核验」** 按钮按需调用 **`IPOK.io`** 9 源交叉核验（Scamalytics / AbuseIPDB / IPHub 等），平时不消耗配额。
+- **原生 WebRTC 防 IP 泄漏（零额外常驻内存）**：内置 Chromium 官方 `chrome.privacy.network.webRTCIPHandlingPolicy` 防护，无需再额外安装独立的 WebRTC 防泄漏插件：
+  - 支持主弹窗 **一键开关严格防泄漏**（`disable_non_proxied_udp`），设置页可选 **严格 / 平衡 / 宽松 / 关闭（不接管）** 四档；
+  - 默认不强行接管，自动检测是否存在其他 WebRTC 插件冲突并给出清晰提示，切换关闭时调用 `.clear()` 干净释放控制权。
 - **轻量低内存原则**：零网页内容脚本注入（不向任何网页进程增加内存）、全部内存缓存采用有界 LRU 上限、PAC 隔离沙箱仅在 `pac_script` 模式下按需创建并在空闲 12 秒后自动关闭释放渲染进程。
 - **单域名显示纠偏（不修改流量）**：在弹窗内可对少数冷门/双线域名手动标注显示纠偏（`自动 / 直连 / 代理`），仅修正国旗与出口归属展示，绝不改动浏览器代理设置。
 - **内置 257 面离线高清国旗图标**：零外部图床依赖，圆角带轻描边适配浅色/深色工具栏；可选在国旗角落显示 `D`（直连）/ `P`（代理）微型角标。
@@ -140,12 +143,14 @@ ProxyExitFlag/
 │   ├── split-rules.js        # 分流域名分类器与自定义域名覆盖
 │   ├── probes.js             # 双出口并行探测与 DoH/GeoIP 查询
 │   ├── purity.js             # 权威免 Key IP 纯净度监测（IPPure.com + proxycheck.io + IPPure.io / IPOK）
+│   ├── webrtc.js             # Chromium 原生 WebRTC 防 IP 泄漏与冲突检测
 │   ├── clash-api.js          # 可选 Clash / Mihomo External Controller 客户端
 │   └── route-engine.js       # 纯函数路由决策引擎（可独立单元测试）
 ├── icons/                    # 品牌图标与 257 面 64×64 PNG 国旗图标
 └── tests/
     ├── route-engine.test.mjs # 路由引擎单元测试（node --test）
-    └── purity.test.mjs       # 纯净度解析与多源聚合单元测试
+    ├── purity.test.mjs       # 纯净度解析与多源聚合单元测试
+    └── webrtc.test.mjs       # WebRTC 策略切换与冲突检测单元测试
 ```
 
 ---

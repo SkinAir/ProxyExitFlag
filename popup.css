@@ -713,6 +713,71 @@ body {
   font-size: 12px;
 }
 
+.kv-row-center {
+  align-items: center;
+}
+
+.webrtc-inline {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.webrtc-chip {
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 9px;
+  border-radius: 999px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  transition: all 0.14s ease;
+}
+
+.webrtc-chip::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--text-muted);
+}
+
+.webrtc-chip:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.webrtc-chip.active {
+  color: var(--direct);
+  background: var(--direct-soft);
+  border-color: var(--direct-border);
+}
+
+.webrtc-chip.active::before {
+  background: var(--direct);
+}
+
+.webrtc-chip.warn {
+  color: var(--warn);
+  background: var(--warn-soft);
+  border-color: var(--warn-border);
+}
+
+.webrtc-chip.warn::before {
+  background: var(--warn);
+}
+
+.hint-text.ok {
+  color: var(--direct);
+}
+
+.hint-text.warn {
+  color: var(--warn);
+}
+
 .kv-key {
   color: var(--text-muted);
   flex-shrink: 0;
