@@ -273,7 +273,7 @@ test("route-engine: user domain override & LAN detection", () => {
     settings: { domainOverrides: { "custom.dev": "direct" } },
   });
   assert.equal(overridden.routeKind, "direct");
-  assert.equal(overridden.routeBadge, "手动直连");
+  assert.equal(overridden.routeBadge, "显示纠偏 · 直连");
   assert.equal(overridden.exit.countryCode, "CN");
 
   const lanRoute = resolveTabRoute({

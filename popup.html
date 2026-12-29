@@ -95,10 +95,13 @@
         <section class="card">
           <div class="card-head-row">
             <span class="section-label">当前标签页路由</span>
-            <div class="override-group" role="group" aria-label="域名分流覆盖">
-              <button class="seg-btn" data-override="auto">自动</button>
-              <button class="seg-btn" data-override="direct">直连</button>
-              <button class="seg-btn" data-override="proxy">代理</button>
+            <div class="override-wrap" title="仅修正本插件的出口归属显示，不修改浏览器实际代理流量">
+              <span class="override-label">显示纠偏</span>
+              <div class="override-group" role="group" aria-label="出口显示纠偏（不改变实际流量）">
+                <button class="seg-btn" data-override="auto" title="按自动检测结果展示出口">自动</button>
+                <button class="seg-btn" data-override="direct" title="仅将显示出口纠偏为本地直连，不改变实际流量">直连</button>
+                <button class="seg-btn" data-override="proxy" title="仅将显示出口纠偏为代理出口，不改变实际流量">代理</button>
+              </div>
             </div>
           </div>
 
@@ -244,10 +247,10 @@
           </div>
         </section>
 
-        <!-- 自定义域名规则 -->
+        <!-- 域名显示纠偏规则 -->
         <section class="card">
-          <div class="section-label" style="margin-bottom: 6px;">自定义域名分流规则</div>
-          <div class="hint-text" style="margin-bottom: 8px;">覆盖自动分流判定（匹配域名及子域名）</div>
+          <div class="section-label" style="margin-bottom: 6px;">域名显示纠偏（仅影响展示）</div>
+          <div class="hint-text" style="margin-bottom: 8px;">不修改浏览器实际代理流量，仅修正指定域名及子域名的出口展示判定</div>
 
           <div class="input-row" style="margin-bottom: 8px;">
             <input type="text" id="newOverrideDomain" class="text-input mono" placeholder="例如 example.com">

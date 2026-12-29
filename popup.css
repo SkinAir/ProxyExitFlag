@@ -398,7 +398,19 @@ body {
   color: var(--text);
 }
 
-/* Segmented override control */
+/* Segmented display-correction control */
+.override-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.override-label {
+  font-size: 11px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
 .override-group {
   display: inline-flex;
   background: var(--surface-subtle);
