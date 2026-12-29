@@ -13,6 +13,12 @@ const PURITY_CACHE_TTL_MS = 30 * 60 * 1000;
 const CLASH_CACHE_TTL_MS = 2500;
 const FOCUS_REFRESH_MIN_AGE_MS = 8000;
 const NAV_REFRESH_MIN_AGE_MS = 15000;
+const OFFSCREEN_IDLE_CLOSE_MS = 12000;
+
+const MAX_TARGET_CACHE = 40;
+const MAX_PURITY_CACHE = 16;
+const MAX_TAB_PEERS = 50;
+const MAX_PAC_CACHE = 40;
 
 const DEFAULT_SETTINGS = {
   autoRefreshSeconds: 30,
@@ -28,6 +34,7 @@ const DEFAULT_SETTINGS = {
 
 let probeGeneration = 0;
 let proxyChangeDebounceTimer = null;
+let offscreenIdleTimer = null;
 let inflightProbePromise = null;
 let inflightClashPromise = null;
 let creatingOffscreenPromise = null;
@@ -42,6 +49,16 @@ const targetCache = new Map();      // hostname -> { data, ts }
 const pendingTargetLookups = new Map();
 const purityCache = new Map();      // `${ip}#${provider}` -> { data, ts }
 const pendingPurityLookups = new Map();
+const pacEvalCache = new Map();     // hostname -> pacResult string
+
+function setBoundedMap(map, key, value, maxSize) {
+  if (map.has(key)) map.delete(key);
+  map.set(key, value);
+  while (map.size > maxSize) {
+    const oldestKey = map.keys().next().value;
+    map.delete(oldestKey);
+  }
+}
 
 // ---------- Settings & Session Persistence ----------
 
@@ -105,17 +122,16 @@ async function restoreSessionState() {
 
 async function persistPurityCache() {
   try {
-    // Keep at most 24 most recent entries
     const entries = Array.from(purityCache.entries())
       .sort((a, b) => (b[1].ts || 0) - (a[1].ts || 0))
-      .slice(0, 24);
+      .slice(0, MAX_PURITY_CACHE);
     await chrome.storage.session.set({ purityCache: Object.fromEntries(entries) });
   } catch {
     // ignore
   }
 }
 
-async function getIpPurityReport(ip, { force = false } = {}) {
+async function getIpPurityReport(ip, { force = false, deepVerify = false } = {}) {
   await restoreSessionState();
   const settings = await loadSettings();
   if (!settings.purityEnabled) {
@@ -125,13 +141,15 @@ async function getIpPurityReport(ip, { force = false } = {}) {
     return { status: "unsupported", ip: "" };
   }
 
-  const provider = settings.purityProvider || "auto";
-  const cacheKey = `${ip}#${provider}`;
+  const rawProvider = settings.purityProvider || "auto";
+  const provider =
+    rawProvider === "all" ? "with_blacklist" : rawProvider === "ipok" ? "auto" : rawProvider;
+  const cacheKey = deepVerify ? `${ip}#deep` : `${ip}#${provider}`;
 
   if (!force) {
     const cached = purityCache.get(cacheKey);
     if (cached && Date.now() - cached.ts < PURITY_CACHE_TTL_MS) {
-      return { ...cached.data, fromCache: true };
+      return { ...cached.data, fromCache: true, deepVerify };
     }
   }
 
@@ -141,12 +159,12 @@ async function getIpPurityReport(ip, { force = false } = {}) {
   }
 
   const promise = (async () => {
-    const report = await checkIpPurity(ip, provider);
+    const report = await checkIpPurity(ip, provider, { deepVerify });
     if (report && report.status === "ok") {
-      purityCache.set(cacheKey, { data: report, ts: Date.now() });
+      setBoundedMap(purityCache, cacheKey, { data: report, ts: Date.now() }, MAX_PURITY_CACHE);
       persistPurityCache();
     }
-    return { ...report, fromCache: false };
+    return { ...report, fromCache: false, deepVerify };
   })();
 
   pendingPurityLookups.set(inflightKey, promise);
@@ -183,7 +201,38 @@ async function readProxyConfig(force = false) {
   if (!force && memProxyConfig) return memProxyConfig;
   const raw = await chrome.proxy.settings.get({ incognito: false });
   memProxyConfig = normalizeProxyConfig(raw);
+  if (memProxyConfig.mode !== "pac_script") {
+    pacEvalCache.clear();
+    closeOffscreenDocument();
+  }
   return memProxyConfig;
+}
+
+async function closeOffscreenDocument() {
+  if (offscreenIdleTimer) {
+    clearTimeout(offscreenIdleTimer);
+    offscreenIdleTimer = null;
+  }
+  if (!chrome.offscreen || typeof chrome.offscreen.closeDocument !== "function") return;
+  try {
+    if (typeof chrome.runtime.getContexts === "function") {
+      const contexts = await chrome.runtime.getContexts({
+        contextTypes: ["OFFSCREEN_DOCUMENT"],
+      });
+      if (contexts.length === 0) return;
+    }
+    await chrome.offscreen.closeDocument();
+  } catch {
+    // ignore if already closed
+  }
+}
+
+function scheduleOffscreenIdleClose() {
+  if (offscreenIdleTimer) clearTimeout(offscreenIdleTimer);
+  offscreenIdleTimer = setTimeout(() => {
+    offscreenIdleTimer = null;
+    closeOffscreenDocument();
+  }, OFFSCREEN_IDLE_CLOSE_MS);
 }
 
 async function ensureOffscreenDocument() {
@@ -227,6 +276,10 @@ async function ensureOffscreenDocument() {
 async function evaluatePacForUrl(proxyConfig, url, hostname) {
   if (!proxyConfig || proxyConfig.mode !== "pac_script") return null;
 
+  if (hostname && pacEvalCache.has(hostname)) {
+    return pacEvalCache.get(hostname);
+  }
+
   let pacData = proxyConfig.pacData || "";
   if (!pacData && proxyConfig.pacUrl) {
     try {
@@ -249,11 +302,13 @@ async function evaluatePacForUrl(proxyConfig, url, hostname) {
       url,
       host: hostname,
     });
+    scheduleOffscreenIdleClose();
     if (resp && resp.ok && typeof resp.result === "string") {
+      if (hostname) setBoundedMap(pacEvalCache, hostname, resp.result, MAX_PAC_CACHE);
       return resp.result;
     }
   } catch {
-    // fallback gracefully to webRequest / split-tunnel detection
+    scheduleOffscreenIdleClose();
   }
   return null;
 }
@@ -374,7 +429,7 @@ async function resolveTargetInfo(hostname, observedPeerIp = null, force = false)
     };
 
     if (primaryIp && geo.countryCode !== "UNKNOWN") {
-      targetCache.set(hostname, { data: info, ts: Date.now() });
+      setBoundedMap(targetCache, hostname, { data: info, ts: Date.now() }, MAX_TARGET_CACHE);
     }
     return info;
   })();
@@ -571,11 +626,15 @@ async function syncRefreshAlarm(settings) {
 
 // ---------- Event Listeners ----------
 
-// 1. Instant reaction to Proxy SwitchyOmega 3 (or any Chrome proxy change!)
+// 1. Instant reaction to Chrome proxy config changes
 chrome.proxy.settings.onChange.addListener((details) => {
   memProxyConfig = normalizeProxyConfig(details);
   probeGeneration++;
   memProbeState = null;
+  pacEvalCache.clear();
+  if (memProxyConfig.mode !== "pac_script") {
+    closeOffscreenDocument();
+  }
 
   if (proxyChangeDebounceTimer) {
     clearTimeout(proxyChangeDebounceTimer);
@@ -594,7 +653,7 @@ chrome.webRequest.onResponseStarted.addListener(
     if (!hostname) return;
 
     if (details.ip) {
-      tabPeerMap.set(details.tabId, { hostname, ip: details.ip, ts: Date.now() });
+      setBoundedMap(tabPeerMap, details.tabId, { hostname, ip: details.ip, ts: Date.now() }, MAX_TAB_PEERS);
       persistTabPeers();
     }
 
@@ -700,7 +759,10 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       }
 
       if (message.type === "GET_IP_PURITY") {
-        const report = await getIpPurityReport(message.ip, { force: Boolean(message.force) });
+        const report = await getIpPurityReport(message.ip, {
+          force: Boolean(message.force),
+          deepVerify: Boolean(message.deepVerify),
+        });
         sendResponse(report);
         return;
       }

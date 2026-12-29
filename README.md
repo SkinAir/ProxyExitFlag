@@ -61,10 +61,10 @@
 - **MV3 安全沙箱 PAC 执行器**：内置符合 Manifest V3 规范的 `offscreen` + `sandbox` 页面，在零扩展权限的隔离沙箱内直接执行当前浏览器的 PAC 脚本 `FindProxyForURL(url, host)`，精确读取每个标签页的 PAC 路由决策（`DIRECT` / `PROXY` / `SOCKS5`）。
 - **Fake-IP / TUN 模式识别**：识别 Clash / Mihomo / Sing-box 的 Fake-IP 网段（`198.18.0.0/15`、`fc00::/18`）与本地代理回环对端。
 - **可选 Clash / Mihomo 外部控制器精准模式**：在设置中一键探测或填写 External Controller 地址与 Secret 后，直接读取 `/connections` 实时匹配规则与策略组链路（如 `DOMAIN-SUFFIX(chatgpt.com) → 🇺🇸 美国节点`），**支持多地区分流节点精确显示不同国旗**。
-- **多源免费 IP 纯净度监测（免 Key / 官方公开接口）**：打开弹窗时按需检测当前出口 IP 的纯净度与信誉画像（同 IP 缓存 30 分钟，不拖慢浏览）：
-  - **`IPPure.io`**（`/api/ip/{ip}`）：纯净度评分（0–100）、网络类型（住宅/宽带/机房）、原生/广播判定与 18–22 个开源/商业风控库命中详情。
-  - **`IPPure.com`**（`my.ippure.com/v1/info`）：独立欺诈风险分（`fraudScore`）、住宅/广播属性交叉印证（仅在出口 IP 匹配时参与展示，避免分流串号）。
-  - **`IPOK`**（`ipok.io/api/ip`）：免费 9 源风控聚合（`Scamalytics`、`AbuseIPDB`、`proxycheck`、`IPHub`、`ipapi.is`、`StopForumSpam`、`vpnapi.io` 等），可在设置中选择「全源对比」或作为容错备用源。
+- **权威多源免 Key IP 纯净度监测（零付费 / 零 API Key 配置）**：打开弹窗时按需检测当前出口 IP 纯净度，统一以直观百分比与渐变进度条呈现（越高越绿越纯净），同 IP 缓存 30 分钟：
+  - **默认权威双源**：并行调用 **`IPPure.com`**（`my.ippure.com/v1/info`，欺诈风险分 + 住宅/广播属性）与 **`proxycheck.io`**（老牌商业风控库，风险分 + 机房/VPN/代理判定 + 同网段活跃设备数），保守取信避免将机房 IP 误标为住宅；异常时自动回退至 `IPPure.io`。
+  - **可选黑名单补充 & 按需深度核验**：设置中可切换附带 **`IPPure.io`** 18–22 项公开黑名单明细，弹窗内提供 **「深度核验」** 按钮按需调用 **`IPOK.io`** 9 源交叉核验（Scamalytics / AbuseIPDB / IPHub 等），平时不消耗配额。
+- **轻量低内存原则**：零网页内容脚本注入（不向任何网页进程增加内存）、全部内存缓存采用有界 LRU 上限、PAC 隔离沙箱仅在 `pac_script` 模式下按需创建并在空闲 12 秒后自动关闭释放渲染进程。
 - **单域名显示纠偏（不修改流量）**：在弹窗内可对少数冷门/双线域名手动标注显示纠偏（`自动 / 直连 / 代理`），仅修正国旗与出口归属展示，绝不改动浏览器代理设置。
 - **内置 257 面离线高清国旗图标**：零外部图床依赖，圆角带轻描边适配浅色/深色工具栏；可选在国旗角落显示 `D`（直连）/ `P`（代理）微型角标。
 - **零构建步骤、纯原生 MV3**：克隆仓库即可直接「加载已解压的扩展程序」，无需打包或安装依赖。
@@ -139,7 +139,7 @@ ProxyExitFlag/
 │   ├── proxy-matcher.js      # Chromium bypassList 规则匹配与 PAC 结果解析
 │   ├── split-rules.js        # 分流域名分类器与自定义域名覆盖
 │   ├── probes.js             # 双出口并行探测与 DoH/GeoIP 查询
-│   ├── purity.js             # 多源官方免费 IP 纯净度监测（IPPure.io / IPPure.com / IPOK）
+│   ├── purity.js             # 权威免 Key IP 纯净度监测（IPPure.com + proxycheck.io + IPPure.io / IPOK）
 │   ├── clash-api.js          # 可选 Clash / Mihomo External Controller 客户端
 │   └── route-engine.js       # 纯函数路由决策引擎（可独立单元测试）
 ├── icons/                    # 品牌图标与 257 面 64×64 PNG 国旗图标

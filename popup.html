@@ -95,14 +95,21 @@
         <section id="purityCard" class="card purity-card hidden">
           <div class="purity-head">
             <div class="purity-head-left">
-              <span class="section-label">IP 纯净度监测</span>
-              <span id="purityScorePill" class="purity-pill">检测中...</span>
+              <span class="section-label">IP 纯净度</span>
+              <span id="purityPercent" class="purity-percent">--</span>
+              <span id="purityGradePill" class="purity-pill">检测中...</span>
             </div>
-            <button id="recheckPurityBtn" class="mini-btn" type="button" title="跳过缓存重新检测当前出口 IP 纯净度">重测</button>
+            <div class="purity-head-actions">
+              <button id="deepPurityBtn" class="mini-btn" type="button" title="按需触发 IPOK 9 源交叉深度核验（含 Scamalytics / AbuseIPDB / IPHub）">深度核验</button>
+              <button id="recheckPurityBtn" class="mini-btn" type="button" title="跳过缓存重新检测当前出口 IP 纯净度">重测</button>
+            </div>
           </div>
 
           <div class="purity-bar-track">
             <div id="purityBarFill" class="purity-bar-fill"></div>
+            <span class="bar-tick" style="left: 25%"></span>
+            <span class="bar-tick" style="left: 50%"></span>
+            <span class="bar-tick" style="left: 75%"></span>
           </div>
 
           <div id="purityTags" class="purity-tags"></div>
@@ -275,16 +282,16 @@
 
           <div class="setting-row">
             <div>
-              <div class="setting-name">IP 纯净度监测（免费官方接口）</div>
-              <div class="hint-text">打开弹窗时按需检测当前出口 IP 纯净度，同 IP 缓存 30 分钟</div>
+              <div class="setting-name">IP 纯净度监测（免 Key 免费源）</div>
+              <div class="hint-text">打开弹窗按需查询，同 IP 缓存 30 分钟，轻量低内存</div>
             </div>
             <div class="purity-setting-right">
-              <select id="purityProviderSelect" class="select-input compact-wide" title="选择免费官方纯净度数据源">
-                <option value="auto">自动 (IPPure 双源)</option>
-                <option value="all">全源 (+IPOK 9源)</option>
-                <option value="ippure_io">仅 IPPure.io</option>
+              <select id="purityProviderSelect" class="select-input compact-wide" title="选择免费免 Key 纯净度数据源">
+                <option value="auto">权威双源 (推荐)</option>
+                <option value="with_blacklist">权威 + 黑名单库</option>
                 <option value="ippure_com">仅 IPPure.com</option>
-                <option value="ipok">仅 IPOK (9源)</option>
+                <option value="proxycheck">仅 proxycheck</option>
+                <option value="ippure_io">仅 IPPure.io</option>
               </select>
               <label class="switch">
                 <input type="checkbox" id="purityEnabledInput">

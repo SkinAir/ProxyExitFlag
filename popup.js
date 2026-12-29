@@ -36,7 +36,9 @@ const unifiedBanner = document.getElementById("unifiedBanner");
 const unifiedBannerText = document.getElementById("unifiedBannerText");
 
 const purityCard = document.getElementById("purityCard");
-const purityScorePill = document.getElementById("purityScorePill");
+const purityPercent = document.getElementById("purityPercent");
+const purityGradePill = document.getElementById("purityGradePill");
+const deepPurityBtn = document.getElementById("deepPurityBtn");
 const recheckPurityBtn = document.getElementById("recheckPurityBtn");
 const purityBarFill = document.getElementById("purityBarFill");
 const purityTags = document.getElementById("purityTags");
@@ -185,18 +187,24 @@ function setLoading(loading) {
 
 // ---------- Purity Monitor Rendering ----------
 
-function setPurityLoading(ip) {
+function setPurityLoading(ip, deepVerify = false) {
   purityCard.classList.remove("hidden");
   recheckPurityBtn.disabled = true;
-  recheckPurityBtn.textContent = "检测中...";
-  purityScorePill.textContent = "检测中...";
-  purityScorePill.className = "purity-pill";
+  deepPurityBtn.disabled = true;
+  recheckPurityBtn.textContent = deepVerify ? "重测" : "检测中...";
+  deepPurityBtn.textContent = deepVerify ? "核验中..." : "深度核验";
+  purityPercent.textContent = "--";
+  purityPercent.className = "purity-percent";
+  purityGradePill.textContent = deepVerify ? "9源核验中..." : "检测中...";
+  purityGradePill.className = "purity-pill";
   purityBarFill.style.width = "0%";
   purityBarFill.className = "purity-bar-fill";
   purityTags.innerHTML = "";
   const tip = document.createElement("span");
   tip.className = "p-tag";
-  tip.textContent = `正在查询 ${ip} 的官方信誉与纯净度...`;
+  tip.textContent = deepVerify
+    ? `正在对 ${ip} 执行多库交叉深度核验...`
+    : `正在向权威免费源检测 ${ip} 的纯净度...`;
   purityTags.appendChild(tip);
   puritySources.innerHTML = "";
   purityHits.classList.add("hidden");
@@ -204,7 +212,9 @@ function setPurityLoading(ip) {
 
 function renderPurityReport(report) {
   recheckPurityBtn.disabled = false;
+  deepPurityBtn.disabled = false;
   recheckPurityBtn.textContent = "重测";
+  deepPurityBtn.textContent = "深度核验";
 
   if (!report || report.status === "disabled" || report.status === "unsupported") {
     purityCard.classList.add("hidden");
@@ -214,8 +224,10 @@ function renderPurityReport(report) {
   purityCard.classList.remove("hidden");
 
   if (report.status !== "ok" || typeof report.purityScore !== "number") {
-    purityScorePill.textContent = "暂不可用";
-    purityScorePill.className = "purity-pill";
+    purityPercent.textContent = "--";
+    purityPercent.className = "purity-percent";
+    purityGradePill.textContent = "暂不可用";
+    purityGradePill.className = "purity-pill";
     purityBarFill.style.width = "0%";
     purityBarFill.className = "purity-bar-fill";
     purityTags.innerHTML = "";
@@ -229,8 +241,10 @@ function renderPurityReport(report) {
   }
 
   const level = report.level || "unknown";
-  purityScorePill.textContent = `${report.purityScore}/100 · ${report.levelLabel}`;
-  purityScorePill.className = `purity-pill ${level}`;
+  purityPercent.textContent = `${report.purityScore}%`;
+  purityPercent.className = `purity-percent ${level}`;
+  purityGradePill.textContent = report.levelLabel || "";
+  purityGradePill.className = `purity-pill ${level}`;
 
   purityBarFill.style.width = `${Math.max(4, report.purityScore)}%`;
   purityBarFill.className = `purity-bar-fill ${level}`;
@@ -245,12 +259,26 @@ function renderPurityReport(report) {
   };
 
   if (report.ipTypeLabel) {
-    addTag(report.ipTypeLabel, report.isResidential === true ? "good" : report.isResidential === false ? "warn" : "");
+    const typeCls = report.isProxy
+      ? "danger"
+      : report.isResidential === true
+        ? "good"
+        : report.isResidential === false
+          ? "warn"
+          : "";
+    addTag(report.ipTypeLabel, typeCls);
   }
   if (report.isNative === true) {
     addTag("原生 IP", "info");
   } else if (report.isNative === false) {
     addTag("广播 IP", "warn");
+  }
+  if (typeof report.subnetDevices === "number") {
+    if (report.subnetDevices === 0) {
+      addTag("同段独享", "good");
+    } else {
+      addTag(`同段活跃 ${report.subnetDevices} 台`, report.subnetDevices >= 20 ? "warn" : "");
+    }
   }
   if (report.checkedCount > 0) {
     const hitCount = Array.isArray(report.hits) ? report.hits.length : 0;
@@ -258,38 +286,47 @@ function renderPurityReport(report) {
     if (hitCount === 0) {
       addTag(`风控库 ${clearCount}/${report.checkedCount} 通过`, "good");
     } else {
-      addTag(`风控库 ${clearCount}/${report.checkedCount} 通过 · 命中 ${hitCount} 项`, "warn");
+      addTag(`风控库 ${clearCount}/${report.checkedCount} 通过`, "warn");
     }
   }
 
-  // Multi-source comparison pills
+  // Multi-source comparison chips (all unified to intuitive Purity %)
   puritySources.innerHTML = "";
   for (const s of report.sources || []) {
     const chip = document.createElement("button");
     chip.type = "button";
     chip.className = "source-chip";
-    chip.title = `点击打开 ${s.providerName} 官网查看完整报告`;
+    chip.title = `${s.rawHint || s.providerName}（点击查看官网详情）`;
+
+    const dot = document.createElement("span");
+    dot.className = `src-dot ${s.level || ""}`;
+
     const nameEl = document.createElement("strong");
     nameEl.textContent = s.providerName;
-    const metricEl = document.createElement("span");
-    metricEl.textContent = s.metricLabel;
+
+    const pctEl = document.createElement("span");
+    pctEl.textContent = `${s.purityScore}%`;
+
+    chip.appendChild(dot);
     chip.appendChild(nameEl);
-    chip.appendChild(metricEl);
+    chip.appendChild(pctEl);
     if (s.detailUrl) {
       chip.addEventListener("click", () => chrome.tabs.create({ url: s.detailUrl }));
     }
     puritySources.appendChild(chip);
   }
 
-  // Flagged hits / IPOK multi-engine breakdown
-  const hitNames = (report.hits || []).map((h) => h.source).filter(Boolean);
-  const contribList = (report.contributors || []).slice(0, 6).map((c) => `${c.source}:${c.risk}`);
+  // Flagged hits or IPOK multi-engine breakdown
+  const hitNames = (report.hits || []).filter(Boolean);
+  const contribList = (report.contributors || [])
+    .slice(0, 6)
+    .map((c) => `${c.source}:${100 - c.risk}%`);
   const detailLines = [];
   if (hitNames.length > 0) {
     detailLines.push(`风险命中：${hitNames.join("、")}`);
   }
   if (contribList.length > 0) {
-    detailLines.push(`多库风险分：${contribList.join(" · ")}`);
+    detailLines.push(`多库纯净度：${contribList.join(" · ")}`);
   }
   if (detailLines.length > 0) {
     purityHits.classList.remove("hidden");
@@ -299,14 +336,14 @@ function renderPurityReport(report) {
   }
 }
 
-async function fetchAndRenderPurity(ip, { force = false } = {}) {
+async function fetchAndRenderPurity(ip, { force = false, deepVerify = false } = {}) {
   if (!ip || (currentSettings && currentSettings.purityEnabled === false)) {
     purityCard.classList.add("hidden");
     return;
   }
   const reqId = ++purityRequestSeq;
-  setPurityLoading(ip);
-  const report = await sendBgMessage({ type: "GET_IP_PURITY", ip, force });
+  setPurityLoading(ip, deepVerify);
+  const report = await sendBgMessage({ type: "GET_IP_PURITY", ip, force, deepVerify });
   if (reqId !== purityRequestSeq) return;
   renderPurityReport(report);
 }
@@ -589,7 +626,9 @@ async function openSettings() {
   autoRefreshSelect.value = String(s.autoRefreshSeconds ?? 30);
   showBadgeInput.checked = Boolean(s.showRouteBadge);
   purityEnabledInput.checked = s.purityEnabled !== false;
-  purityProviderSelect.value = s.purityProvider || "auto";
+  const savedProvider = s.purityProvider || "auto";
+  purityProviderSelect.value =
+    savedProvider === "all" ? "with_blacklist" : savedProvider === "ipok" ? "auto" : savedProvider;
   draftOverrides = { ...(s.domainOverrides || {}) };
   clashTestStatus.textContent = "";
   clashTestStatus.className = "test-status";
@@ -633,7 +672,11 @@ pinTargetBtn.addEventListener("click", async (e) => {
 });
 recheckPurityBtn.addEventListener("click", () => {
   const ip = currentRouteData && currentRouteData.exit && currentRouteData.exit.ip;
-  if (ip) fetchAndRenderPurity(ip, { force: true });
+  if (ip) fetchAndRenderPurity(ip, { force: true, deepVerify: false });
+});
+deepPurityBtn.addEventListener("click", () => {
+  const ip = currentRouteData && currentRouteData.exit && currentRouteData.exit.ip;
+  if (ip) fetchAndRenderPurity(ip, { force: true, deepVerify: true });
 });
 settingsBtn.addEventListener("click", () => openSettings());
 backBtn.addEventListener("click", () => closeSettings());
