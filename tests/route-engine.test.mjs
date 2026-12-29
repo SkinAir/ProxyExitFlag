@@ -284,3 +284,45 @@ test("route-engine: user domain override & LAN detection", () => {
   assert.equal(lanRoute.status, "lan");
   assert.equal(lanRoute.exit.countryCode, "LAN");
 });
+
+test("route-engine: remote domain proxy peer IP is recognized as remote proxy server, not direct", () => {
+  const remoteProxyConfig = normalizeProxyConfig({
+    levelOfControl: "controlled_by_other_extensions",
+    value: {
+      mode: "fixed_servers",
+      rules: {
+        singleProxy: { scheme: "http", host: "proxy.example.net", port: 3188 },
+        bypassList: ["127.0.0.1", "[::1]", "localhost"],
+      },
+    },
+  });
+
+  const route = resolveTabRoute({
+    url: "https://github.com/SkinAir/ProxyExitFlag",
+    proxyConfig: remoteProxyConfig,
+    observedPeerIp: "198.51.100.56",
+    probeState: UNIFIED_JP_PROBES,
+    targetInfo: { hostname: "github.com", primaryIp: "192.0.2.17", geo: { countryCode: "US", countryName: "美国" } },
+  });
+  assert.equal(route.peer.kind, "proxy_peer");
+  assert.match(route.peer.label, /远程代理服务器 · proxy\.example\.net/);
+  assert.equal(route.routeKind, "proxy");
+  assert.equal(route.routeBadge, "全局代理");
+  assert.equal(route.targetInfo.primaryIp, "192.0.2.17");
+});
+
+test("route-engine: system proxy mode with local proxy peer & unified exit shows 系统全局代理", () => {
+  const sysProxyConfig = normalizeProxyConfig({
+    value: { mode: "system" },
+  });
+
+  const route = resolveTabRoute({
+    url: "https://github.com/",
+    proxyConfig: sysProxyConfig,
+    observedPeerIp: "127.0.0.1",
+    probeState: UNIFIED_JP_PROBES,
+  });
+  assert.equal(route.routeKind, "proxy");
+  assert.equal(route.routeBadge, "系统全局代理");
+  assert.equal(route.exit.countryCode, "JP");
+});

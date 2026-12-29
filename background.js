@@ -2,7 +2,7 @@ import { autoDiscoverClashController, fetchClashSnapshot, testClashController } 
 import { BUNDLED_FLAGS, getFlagIconPath } from "./lib/countries.js";
 import { extractHostname, isLocalHostname, isPrivateOrLocalIP, parseUrlSafe } from "./lib/net-utils.js";
 import { probeDualExits, queryDnsRecords, queryGeoIp } from "./lib/probes.js";
-import { normalizeProxyConfig } from "./lib/proxy-matcher.js";
+import { describeChromeProxyForUrl, normalizeProxyConfig } from "./lib/proxy-matcher.js";
 import { checkIpPurity } from "./lib/purity.js";
 import { resolveTabRoute } from "./lib/route-engine.js";
 import { findUserOverride, normalizeOverridePattern } from "./lib/split-rules.js";
@@ -383,7 +383,7 @@ async function getClashState(settings, force = false) {
 
 // ---------- Target Server DNS + GeoIP (for Split GeoIP + Secondary Card) ----------
 
-async function resolveTargetInfo(hostname, observedPeerIp = null, force = false) {
+async function resolveTargetInfo(hostname, observedPeerIp = null, { force = false, isProxied = false } = {}) {
   if (!hostname || isLocalHostname(hostname)) {
     return null;
   }
@@ -402,7 +402,12 @@ async function resolveTargetInfo(hostname, observedPeerIp = null, force = false)
 
   const promise = (async () => {
     const dns = await queryDnsRecords(hostname);
-    const validPeerIp = observedPeerIp && !isPrivateOrLocalIP(observedPeerIp) ? observedPeerIp : null;
+    // When traffic is proxied (especially via a remote public proxy like proxy.example.com:3188),
+    // webRequest.details.ip is the proxy server's IP, NOT the target website's server IP!
+    const validPeerIp =
+      !isProxied && observedPeerIp && !isPrivateOrLocalIP(observedPeerIp)
+        ? observedPeerIp
+        : null;
     const ipv4 = [...dns.ipv4];
     const ipv6 = [...dns.ipv6];
 
@@ -565,10 +570,20 @@ async function computeTabRoute(tabId, url, { forceProbe = false, forceTarget = f
     getClashState(settings, forceProbe),
   ]);
 
+  // Determine whether Chrome is sending this tab through a proxy (including remote public domain proxies)
+  const chromeRoutePreview = describeChromeProxyForUrl(proxyConfig, urlObj, pacEvalResult);
+  const isProxied =
+    chromeRoutePreview.chromeAction === "PROXY" ||
+    chromeRoutePreview.chromeAction === "PAC_UNKNOWN" ||
+    (chromeRoutePreview.chromeAction === "SYSTEM" && Boolean(observedPeerIp && isPrivateOrLocalIP(observedPeerIp)));
+
   // Need target server info if requested (popup) OR if split-tunnel classification may need server GeoIP
   let targetInfo = null;
   if (includeTarget || (probeState && probeState.isSplitTunnel && !isLocalHostname(hostname))) {
-    targetInfo = await resolveTargetInfo(hostname, observedPeerIp, forceTarget);
+    targetInfo = await resolveTargetInfo(hostname, observedPeerIp, {
+      force: forceTarget,
+      isProxied,
+    });
   }
 
   const result = resolveTabRoute({
