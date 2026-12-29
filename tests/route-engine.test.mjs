@@ -326,3 +326,18 @@ test("route-engine: system proxy mode with local proxy peer & unified exit shows
   assert.equal(route.routeBadge, "系统全局代理");
   assert.equal(route.exit.countryCode, "JP");
 });
+
+test("route-engine: v2ex.com is not hardcoded as CN direct (uses GeoIP -> PROXY)", () => {
+  const proxyConfig = normalizeProxyConfig({
+    value: { mode: "fixed_servers", rules: { singleProxy: { scheme: "http", host: "127.0.0.1", port: 7890 } } },
+  });
+  const route = resolveTabRoute({
+    url: "https://www.v2ex.com/",
+    proxyConfig,
+    observedPeerIp: "127.0.0.1",
+    probeState: SPLIT_PROBES,
+    targetInfo: { hostname: "www.v2ex.com", primaryIp: "192.0.2.99", geo: { countryCode: "US", countryName: "美国" } },
+  });
+  assert.equal(route.routeKind, "proxy");
+  assert.equal(route.exit.countryCode, "JP");
+});

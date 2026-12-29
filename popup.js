@@ -735,6 +735,13 @@ addOverrideBtn.addEventListener("click", () => {
   renderOverridesList();
 });
 
+newOverrideDomain.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") {
+    e.preventDefault();
+    addOverrideBtn.click();
+  }
+});
+
 saveSettingsBtn.addEventListener("click", async () => {
   const payload = {
     clashEnabled: clashEnabledInput.checked,

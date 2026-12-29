@@ -2,25 +2,48 @@ const iframe = document.getElementById("pac-sandbox");
 const pending = new Map();
 let seq = 0;
 
+let isIframeReady = false;
 let iframeReadyResolve;
 const iframeReady = new Promise((resolve) => {
   iframeReadyResolve = resolve;
 });
 
-iframe.addEventListener("load", () => {
+function markIframeReady() {
+  if (isIframeReady) return;
+  isIframeReady = true;
   iframeReadyResolve();
-});
+}
+
+iframe.addEventListener("load", markIframeReady);
 
 window.addEventListener("message", (event) => {
   if (event.source !== iframe.contentWindow) return;
   const data = event.data;
-  if (!data || typeof data.id !== "number") return;
+  if (!data) return;
+  if (data.type === "PAC_SANDBOX_READY" || data.type === "PONG") {
+    markIframeReady();
+    return;
+  }
+  if (typeof data.id !== "number") return;
   const entry = pending.get(data.id);
   if (!entry) return;
   pending.delete(data.id);
   clearTimeout(entry.timer);
   entry.resolve(data);
 });
+
+// Handle case where pac-sandbox.html finished loading before offscreen.js ran
+(function probeIframeReady(attempt = 0) {
+  if (isIframeReady || attempt > 15) return;
+  try {
+    if (iframe.contentWindow) {
+      iframe.contentWindow.postMessage({ type: "PING" }, "*");
+    }
+  } catch {
+    // ignore
+  }
+  setTimeout(() => probeIframeReady(attempt + 1), 40);
+})();
 
 async function evaluateInSandbox(pacData, url, host) {
   await iframeReady;

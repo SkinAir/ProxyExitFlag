@@ -119,6 +119,16 @@ test("purity: proxycheck VPN detection & IPOK 9-source deep verify", () => {
   assert.equal(agg.contributors.length, 2);
 });
 
+test("purity: proxycheck IPv6 case-insensitive key lookup", () => {
+  const pc = parseProxyCheckResponse(
+    { status: "ok", "2001:db8::1": { proxy: "no", type: "Hosting", risk: 25 } },
+    "2001:DB8::1"
+  );
+  assert.ok(pc);
+  assert.equal(pc.purityScore, 75);
+  assert.equal(pc.isResidential, false);
+});
+
 test("purity: grade thresholds", () => {
   assert.equal(classifyPurityLevel(92).level, "excellent");
   assert.equal(classifyPurityLevel(68).level, "good");

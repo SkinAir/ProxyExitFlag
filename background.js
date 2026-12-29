@@ -43,6 +43,7 @@ let memSettings = null;
 let memProxyConfig = null;
 let memProbeState = null;
 let memClashSnapshot = null;
+let sessionRestored = false;
 
 const tabPeerMap = new Map();       // tabId -> { hostname, ip, ts }
 const targetCache = new Map();      // hostname -> { data, ts }
@@ -93,7 +94,8 @@ async function saveSettings(partial) {
 }
 
 async function restoreSessionState() {
-  if (memProbeState) return;
+  if (sessionRestored) return;
+  sessionRestored = true;
   try {
     const data = await chrome.storage.session.get(["probeState", "tabPeers", "purityCache"]);
     if (data.probeState && !memProbeState) {
@@ -103,7 +105,7 @@ async function restoreSessionState() {
       for (const [k, v] of Object.entries(data.tabPeers)) {
         const id = Number(k);
         if (Number.isInteger(id) && !tabPeerMap.has(id)) {
-          tabPeerMap.set(id, v);
+          setBoundedMap(tabPeerMap, id, v, MAX_TAB_PEERS);
         }
       }
     }
@@ -111,7 +113,7 @@ async function restoreSessionState() {
       const now = Date.now();
       for (const [k, v] of Object.entries(data.purityCache)) {
         if (v && v.ts && now - v.ts < PURITY_CACHE_TTL_MS && !purityCache.has(k)) {
-          purityCache.set(k, v);
+          setBoundedMap(purityCache, k, v, MAX_PURITY_CACHE);
         }
       }
     }
@@ -276,8 +278,10 @@ async function ensureOffscreenDocument() {
 async function evaluatePacForUrl(proxyConfig, url, hostname) {
   if (!proxyConfig || proxyConfig.mode !== "pac_script") return null;
 
-  if (hostname && pacEvalCache.has(hostname)) {
-    return pacEvalCache.get(hostname);
+  const parsedUrl = parseUrlSafe(url);
+  const cacheKey = parsedUrl ? parsedUrl.origin : hostname;
+  if (cacheKey && pacEvalCache.has(cacheKey)) {
+    return pacEvalCache.get(cacheKey);
   }
 
   let pacData = proxyConfig.pacData || "";
@@ -304,7 +308,7 @@ async function evaluatePacForUrl(proxyConfig, url, hostname) {
     });
     scheduleOffscreenIdleClose();
     if (resp && resp.ok && typeof resp.result === "string") {
-      if (hostname) setBoundedMap(pacEvalCache, hostname, resp.result, MAX_PAC_CACHE);
+      if (cacheKey) setBoundedMap(pacEvalCache, cacheKey, resp.result, MAX_PAC_CACHE);
       return resp.result;
     }
   } catch {
@@ -552,6 +556,7 @@ async function computeTabRoute(tabId, url, { forceProbe = false, forceTarget = f
   const [settings, proxyConfig] = await Promise.all([
     loadSettings(),
     readProxyConfig(forceProbe),
+    restoreSessionState(),
   ]);
 
   if (!urlObj || !hostname) {
@@ -646,7 +651,9 @@ chrome.proxy.settings.onChange.addListener((details) => {
   memProxyConfig = normalizeProxyConfig(details);
   probeGeneration++;
   memProbeState = null;
+  inflightProbePromise = null;
   pacEvalCache.clear();
+  chrome.storage.session.remove("probeState").catch(() => {});
   if (memProxyConfig.mode !== "pac_script") {
     closeOffscreenDocument();
   }
@@ -793,9 +800,16 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         const next = await saveSettings(message.settings || {});
         if (prev.purityProvider !== next.purityProvider) {
           purityCache.clear();
+          chrome.storage.session.remove("purityCache").catch(() => {});
         }
         memClashSnapshot = null;
-        await refreshActiveTabs({ forceProbe: false });
+        const onlyUiPinChanged =
+          message.settings &&
+          Object.keys(message.settings).length === 1 &&
+          "pinTargetServerExpanded" in message.settings;
+        if (!onlyUiPinChanged) {
+          await refreshActiveTabs({ forceProbe: false });
+        }
         sendResponse({ ok: true, settings: next });
         return;
       }

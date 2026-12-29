@@ -159,7 +159,12 @@ function compilePac(pacData) {
 
 window.addEventListener("message", (event) => {
   const msg = event.data;
-  if (!msg || msg.type !== "EVAL_PAC") return;
+  if (!msg) return;
+  if (msg.type === "PING") {
+    event.source.postMessage({ type: "PONG" }, "*");
+    return;
+  }
+  if (msg.type !== "EVAL_PAC") return;
   try {
     const fn = compilePac(String(msg.pacData || ""));
     const result = fn(String(msg.url || ""), String(msg.host || ""));
@@ -174,3 +179,7 @@ window.addEventListener("message", (event) => {
     );
   }
 });
+
+if (window.parent && window.parent !== window) {
+  window.parent.postMessage({ type: "PAC_SANDBOX_READY" }, "*");
+}
