@@ -13,6 +13,9 @@
   <a href="https://microsoftedge.microsoft.com/addons/detail/pjdnapnmhbifconajdfmjflepconpjog">
     <img src="https://img.shields.io/badge/Microsoft%20Edge%20Add--ons-In%20Review-0078d7?logo=microsoftedge&logoColor=white" alt="Microsoft Edge Add-ons" />
   </a>
+  <a href="https://addons.mozilla.org/firefox/addon/proxy-exit-flag/">
+    <img src="https://img.shields.io/badge/Firefox%20Add--ons-In%20Review-FF7139?logo=firefox&logoColor=white" alt="Firefox Add-ons" />
+  </a>
   <a href="https://github.com/SkinAir/ProxyExitFlag/releases/latest">
     <img src="https://img.shields.io/github/v/release/SkinAir/ProxyExitFlag?label=GitHub%20Release&color=2563eb" alt="GitHub Release" />
   </a>
@@ -116,8 +119,8 @@ flowchart TD
 
 ### 方式一：官方扩展商店一键安装（推荐）
 
-- **Microsoft Edge 扩展商店**：[前往 Microsoft Edge Add-ons 安装](https://microsoftedge.microsoft.com/addons/detail/pjdnapnmhbifconajdfmjflepconpjog)（`CRX ID: pjdnapnmhbifconajdfmjflepconpjog`，当前已提交审核，审核通过后该链接即刻可访问）
-- **Firefox 附加组件商店（AMO）**：即将上架（提交完成后更新直达链接）
+- **Microsoft Edge 扩展商店**：[前往 Microsoft Edge Add-ons 安装](https://microsoftedge.microsoft.com/addons/detail/pjdnapnmhbifconajdfmjflepconpjog)（`CRX ID: pjdnapnmhbifconajdfmjflepconpjog`，已提交审核，审核通过后该链接即刻可访问）
+- **Firefox 附加组件商店（AMO）**：[前往 Firefox Add-ons 安装](https://addons.mozilla.org/firefox/addon/proxy-exit-flag/)（支持 Firefox 140+ 及 Firefox for Android 142+，已提交审核，通过 `addons-linter` 零报错零警告校验，审核通过后该链接即刻可访问）
 
 ### 方式二：下载预打包发布版（GitHub Releases）
 
