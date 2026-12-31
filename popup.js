@@ -486,6 +486,10 @@ function renderWebRtcStatus(status) {
     webrtcQuickBtn.textContent = status.shortLabel || "已开启";
     webrtcQuickBtn.className = "webrtc-chip active";
     webrtcQuickBtn.title = `${status.statusHint}（点击关闭，或在设置中切换档位）`;
+  } else if (status.externalPolicyActive) {
+    webrtcQuickBtn.textContent = status.shortLabel || "外部生效中";
+    webrtcQuickBtn.className = "webrtc-chip warn";
+    webrtcQuickBtn.title = `${status.statusHint}（点击改由本扩展严格接管）`;
   } else {
     webrtcQuickBtn.textContent = "未开启 · 点击开启";
     webrtcQuickBtn.className = "webrtc-chip";
@@ -493,7 +497,7 @@ function renderWebRtcStatus(status) {
   }
 
   if (webrtcSettingHint) {
-    if (status.controlledByOther) {
+    if (status.controlledByOther || status.externalPolicyActive) {
       webrtcSettingHint.textContent = status.statusHint;
       webrtcSettingHint.className = "hint-text warn";
     } else if (status.desiredPolicy && status.desiredPolicy !== "off" && status.controlledByThis) {

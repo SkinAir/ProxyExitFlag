@@ -61,12 +61,25 @@ test("webrtc: detects conflict when another WebRTC extension holds control", asy
 
   const passive = await readWebRtcStatus("off", chromeApi);
   assert.equal(passive.controlledByOther, true);
-  assert.equal(passive.shortLabel, "由其他扩展保护中");
+  assert.equal(passive.shortLabel, "其他扩展生效 · 平衡");
 
   const conflict = await applyWebRtcPolicy("disable_non_proxied_udp", chromeApi);
   assert.equal(conflict.controlledByOther, true);
   assert.equal(conflict.controlledByThis, false);
   assert.match(conflict.shortLabel, /被其他扩展接管/);
+});
+
+test("webrtc: detects older extension or browser policy still active underneath when off", async () => {
+  const { chromeApi } = makeMockChromePrivacy({
+    value: "disable_non_proxied_udp",
+    levelOfControl: "controllable_by_this_extension",
+  });
+
+  const status = await readWebRtcStatus("off", chromeApi);
+  assert.equal(status.controlledByThis, false);
+  assert.equal(status.controlledByOther, false);
+  assert.equal(status.externalPolicyActive, true);
+  assert.equal(status.shortLabel, "外部生效 · 严格");
 });
 
 test("webrtc: unknown policy normalizes safely to off", () => {

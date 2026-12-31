@@ -286,15 +286,10 @@ async function evaluatePacForUrl(proxyConfig, url, hostname) {
     return pacEvalCache.get(cacheKey);
   }
 
-  let pacData = proxyConfig.pacData || "";
-  if (!pacData && proxyConfig.pacUrl) {
-    try {
-      const resp = await fetch(proxyConfig.pacUrl, { cache: "no-store" });
-      if (resp.ok) pacData = await resp.text();
-    } catch {
-      return null;
-    }
-  }
+  // Only evaluate locally configured inline pacScript.data inside the isolated MV3 sandbox.
+  // Never fetch remote PAC URLs (complies strictly with Chrome Web Store MV3 policies);
+  // remote PAC URLs automatically fall back to webRequest peer + dual-probe detection.
+  const pacData = proxyConfig.pacData || "";
   if (!pacData) return null;
 
   const ready = await ensureOffscreenDocument();
