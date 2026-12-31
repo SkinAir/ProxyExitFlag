@@ -10,6 +10,9 @@
 </p>
 
 <p align="center">
+  <a href="https://microsoftedge.microsoft.com/addons/detail/pjdnapnmhbifconajdfmjflepconpjog">
+    <img src="https://img.shields.io/badge/Microsoft%20Edge%20Add--ons-In%20Review-0078d7?logo=microsoftedge&logoColor=white" alt="Microsoft Edge Add-ons" />
+  </a>
   <a href="https://github.com/SkinAir/ProxyExitFlag/releases/latest">
     <img src="https://img.shields.io/github/v/release/SkinAir/ProxyExitFlag?label=GitHub%20Release&color=2563eb" alt="GitHub Release" />
   </a>
@@ -111,7 +114,12 @@ flowchart TD
 
 ## 安装方法 / Installation
 
-### 方式一：下载预打包发布版（推荐 / GitHub Releases）
+### 方式一：官方扩展商店一键安装（推荐）
+
+- **Microsoft Edge 扩展商店**：[前往 Microsoft Edge Add-ons 安装](https://microsoftedge.microsoft.com/addons/detail/pjdnapnmhbifconajdfmjflepconpjog)（`CRX ID: pjdnapnmhbifconajdfmjflepconpjog`，当前已提交审核，审核通过后该链接即刻可访问）
+- **Firefox 附加组件商店（AMO）**：即将上架（提交完成后更新直达链接）
+
+### 方式二：下载预打包发布版（GitHub Releases）
 
 前往 [**GitHub Releases**](https://github.com/SkinAir/ProxyExitFlag/releases/latest) 下载对应浏览器版本：
 
@@ -120,7 +128,7 @@ flowchart TD
 
 > 也可以直接克隆本仓库加载，或运行 `node scripts/build-packages.mjs` 本地重新打包 Chromium / Firefox 双端 ZIP。
 
-### 方式二：从源码直接加载（Chromium）
+### 方式三：从源码直接加载（Chromium）
 
 1. 克隆本仓库到固定本地目录：
    ```bash
