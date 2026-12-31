@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "代理出口国旗 · ProxyExitFlag",
   "short_name": "ExitFlag",
-  "version": "1.3.1",
+  "version": "1.3.2",
   "description": "完全独立运行的出站出口国旗、IP 纯净度与 WebRTC 防泄漏扩展：实时识别当前标签页真实请求出口国家/地区并切换工具栏国旗，支持多源免 Key IP 纯净度监测与原生 WebRTC 防泄漏。",
   "permissions": [
     "proxy",

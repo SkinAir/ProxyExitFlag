@@ -1,6 +1,7 @@
 import { autoDiscoverClashController, fetchClashSnapshot, testClashController } from "./lib/clash-api.js";
 import { BUNDLED_FLAGS, getFlagIconPath } from "./lib/countries.js";
 import { extractHostname, isLocalHostname, isPrivateOrLocalIP, parseUrlSafe } from "./lib/net-utils.js";
+import { closeOffscreenDocument, evalInlinePacScript } from "./lib/pac-runner.js";
 import { probeDualExits, queryDnsRecords, queryGeoIp } from "./lib/probes.js";
 import { describeChromeProxyForUrl, normalizeProxyConfig } from "./lib/proxy-matcher.js";
 import { checkIpPurity } from "./lib/purity.js";
@@ -14,7 +15,6 @@ const PURITY_CACHE_TTL_MS = 30 * 60 * 1000;
 const CLASH_CACHE_TTL_MS = 2500;
 const FOCUS_REFRESH_MIN_AGE_MS = 8000;
 const NAV_REFRESH_MIN_AGE_MS = 15000;
-const OFFSCREEN_IDLE_CLOSE_MS = 12000;
 
 const MAX_TARGET_CACHE = 40;
 const MAX_PURITY_CACHE = 16;
@@ -36,10 +36,8 @@ const DEFAULT_SETTINGS = {
 
 let probeGeneration = 0;
 let proxyChangeDebounceTimer = null;
-let offscreenIdleTimer = null;
 let inflightProbePromise = null;
 let inflightClashPromise = null;
-let creatingOffscreenPromise = null;
 
 let memSettings = null;
 let memProxyConfig = null;
@@ -201,80 +199,28 @@ async function persistTabPeers() {
 
 // ---------- Proxy Config & PAC Evaluation ----------
 
+const PROXY_API =
+  (typeof globalThis.browser !== "undefined" && globalThis.browser.proxy && globalThis.browser.proxy.settings) ||
+  (typeof chrome !== "undefined" && chrome.proxy && chrome.proxy.settings) ||
+  null;
+
 async function readProxyConfig(force = false) {
   if (!force && memProxyConfig) return memProxyConfig;
-  const raw = await chrome.proxy.settings.get({ incognito: false });
-  memProxyConfig = normalizeProxyConfig(raw);
+  if (!PROXY_API) {
+    memProxyConfig = normalizeProxyConfig({ value: { mode: "system" } });
+    return memProxyConfig;
+  }
+  try {
+    const raw = await PROXY_API.get({});
+    memProxyConfig = normalizeProxyConfig(raw);
+  } catch {
+    memProxyConfig = normalizeProxyConfig({ value: { mode: "system" } });
+  }
   if (memProxyConfig.mode !== "pac_script") {
     pacEvalCache.clear();
     closeOffscreenDocument();
   }
   return memProxyConfig;
-}
-
-async function closeOffscreenDocument() {
-  if (offscreenIdleTimer) {
-    clearTimeout(offscreenIdleTimer);
-    offscreenIdleTimer = null;
-  }
-  if (!chrome.offscreen || typeof chrome.offscreen.closeDocument !== "function") return;
-  try {
-    if (typeof chrome.runtime.getContexts === "function") {
-      const contexts = await chrome.runtime.getContexts({
-        contextTypes: ["OFFSCREEN_DOCUMENT"],
-      });
-      if (contexts.length === 0) return;
-    }
-    await chrome.offscreen.closeDocument();
-  } catch {
-    // ignore if already closed
-  }
-}
-
-function scheduleOffscreenIdleClose() {
-  if (offscreenIdleTimer) clearTimeout(offscreenIdleTimer);
-  offscreenIdleTimer = setTimeout(() => {
-    offscreenIdleTimer = null;
-    closeOffscreenDocument();
-  }, OFFSCREEN_IDLE_CLOSE_MS);
-}
-
-async function ensureOffscreenDocument() {
-  if (!chrome.offscreen) return false;
-  if (typeof chrome.runtime.getContexts === "function") {
-    const contexts = await chrome.runtime.getContexts({
-      contextTypes: ["OFFSCREEN_DOCUMENT"],
-    });
-    if (contexts.length > 0) return true;
-  }
-
-  if (creatingOffscreenPromise) {
-    await creatingOffscreenPromise;
-    return true;
-  }
-
-  creatingOffscreenPromise = chrome.offscreen
-    .createDocument({
-      url: "offscreen.html",
-      reasons: ["IFRAME_SCRIPTING"],
-      justification: "Evaluate Chrome active PAC script inside an isolated sandbox iframe for accurate per-tab route detection",
-    })
-    .catch((err) => {
-      // Ignore if already created concurrently
-      if (!String(err && err.message).includes("Only a single offscreen")) {
-        throw err;
-      }
-    })
-    .finally(() => {
-      creatingOffscreenPromise = null;
-    });
-
-  try {
-    await creatingOffscreenPromise;
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 async function evaluatePacForUrl(proxyConfig, url, hostname) {
@@ -292,24 +238,10 @@ async function evaluatePacForUrl(proxyConfig, url, hostname) {
   const pacData = proxyConfig.pacData || "";
   if (!pacData) return null;
 
-  const ready = await ensureOffscreenDocument();
-  if (!ready) return null;
-
-  try {
-    const resp = await chrome.runtime.sendMessage({
-      target: "offscreen",
-      type: "EVAL_PAC",
-      pacData,
-      url,
-      host: hostname,
-    });
-    scheduleOffscreenIdleClose();
-    if (resp && resp.ok && typeof resp.result === "string") {
-      if (cacheKey) setBoundedMap(pacEvalCache, cacheKey, resp.result, MAX_PAC_CACHE);
-      return resp.result;
-    }
-  } catch {
-    scheduleOffscreenIdleClose();
+  const result = await evalInlinePacScript(pacData, url, hostname);
+  if (typeof result === "string") {
+    if (cacheKey) setBoundedMap(pacEvalCache, cacheKey, result, MAX_PAC_CACHE);
+    return result;
   }
   return null;
 }
@@ -643,26 +575,28 @@ async function syncRefreshAlarm(settings) {
 
 // ---------- Event Listeners ----------
 
-// 1. Instant reaction to Chrome proxy config changes
-chrome.proxy.settings.onChange.addListener((details) => {
-  memProxyConfig = normalizeProxyConfig(details);
-  probeGeneration++;
-  memProbeState = null;
-  inflightProbePromise = null;
-  pacEvalCache.clear();
-  chrome.storage.session.remove("probeState").catch(() => {});
-  if (memProxyConfig.mode !== "pac_script") {
-    closeOffscreenDocument();
-  }
+// 1. Instant reaction to browser proxy config changes (Chrome / Edge / Firefox)
+if (PROXY_API && PROXY_API.onChange && typeof PROXY_API.onChange.addListener === "function") {
+  PROXY_API.onChange.addListener((details) => {
+    memProxyConfig = normalizeProxyConfig(details);
+    probeGeneration++;
+    memProbeState = null;
+    inflightProbePromise = null;
+    pacEvalCache.clear();
+    chrome.storage.session.remove("probeState").catch(() => {});
+    if (memProxyConfig.mode !== "pac_script") {
+      closeOffscreenDocument();
+    }
 
-  if (proxyChangeDebounceTimer) {
-    clearTimeout(proxyChangeDebounceTimer);
-  }
-  proxyChangeDebounceTimer = setTimeout(() => {
-    proxyChangeDebounceTimer = null;
-    refreshActiveTabs({ forceProbe: true }).catch(() => {});
-  }, 160);
-});
+    if (proxyChangeDebounceTimer) {
+      clearTimeout(proxyChangeDebounceTimer);
+    }
+    proxyChangeDebounceTimer = setTimeout(() => {
+      proxyChangeDebounceTimer = null;
+      refreshActiveTabs({ forceProbe: true }).catch(() => {});
+    }, 160);
+  });
+}
 
 // 2. Capture observed TCP peer IP for every main_frame navigation
 chrome.webRequest.onResponseStarted.addListener(

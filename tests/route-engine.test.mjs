@@ -341,3 +341,28 @@ test("route-engine: v2ex.com is not hardcoded as CN direct (uses GeoIP -> PROXY)
   assert.equal(route.routeKind, "proxy");
   assert.equal(route.exit.countryCode, "JP");
 });
+
+test("proxy-matcher: Firefox browser.proxy.settings proxyType normalization", () => {
+  const ffManual = normalizeProxyConfig({
+    levelOfControl: "controlled_by_other_extensions",
+    value: {
+      proxyType: "manual",
+      socks: "127.0.0.1:7890",
+      socksVersion: 5,
+      passthrough: "localhost, 127.0.0.1, .local",
+    },
+  });
+  assert.equal(ffManual.mode, "fixed_servers");
+  assert.equal(ffManual.primaryEndpoint, "socks5://127.0.0.1:7890");
+  assert.equal(ffManual.isLocalProxy, true);
+  assert.deepEqual(ffManual.bypassList, ["localhost", "127.0.0.1", ".local"]);
+
+  const ffNone = normalizeProxyConfig({ value: { proxyType: "none" } });
+  assert.equal(ffNone.mode, "direct");
+
+  const ffPac = normalizeProxyConfig({
+    value: { proxyType: "autoConfig", autoConfigUrl: "http://127.0.0.1:7890/proxy.pac" },
+  });
+  assert.equal(ffPac.mode, "pac_script");
+  assert.equal(ffPac.pacUrl, "http://127.0.0.1:7890/proxy.pac");
+});
