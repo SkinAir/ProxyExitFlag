@@ -5,8 +5,20 @@
 </p>
 
 <p align="center">
-  <strong>完全独立运行的实时请求出口国旗、IP 纯净度与 WebRTC 防泄漏扩展（Chromium / Manifest V3）</strong><br />
-  Standalone real-time per-tab outbound exit country flag, keyless IP purity monitor & native WebRTC leak prevention for Chrome / Edge / Brave / Arc.
+  <strong>完全独立运行的实时请求出口国旗、IP 纯净度与 WebRTC 防泄漏扩展（Chromium & Firefox / Manifest V3）</strong><br />
+  Standalone real-time per-tab outbound exit country flag, keyless IP purity monitor & native WebRTC leak prevention for Chrome / Edge / Brave / Arc / Firefox.
+</p>
+
+<p align="center">
+  <a href="https://github.com/SkinAir/ProxyExitFlag/releases/latest">
+    <img src="https://img.shields.io/github/v/release/SkinAir/ProxyExitFlag?label=GitHub%20Release&color=2563eb" alt="GitHub Release" />
+  </a>
+  <a href="https://github.com/SkinAir/ProxyExitFlag/blob/main/LICENSE">
+    <img src="https://img.shields.io/github/license/SkinAir/ProxyExitFlag?color=10b981" alt="MIT License" />
+  </a>
+  <a href="https://github.com/SkinAir/ProxyExitFlag/blob/main/PRIVACY.md">
+    <img src="https://img.shields.io/badge/Privacy-Zero%20Tracking-0ea5e9" alt="Privacy Policy" />
+  </a>
 </p>
 
 ---
@@ -99,18 +111,24 @@ flowchart TD
 
 ## 安装方法 / Installation
 
-无需构建，直接以开发者模式加载即可：
+### 方式一：下载预打包发布版（推荐 / GitHub Releases）
 
-1. 克隆或下载本仓库到固定本地目录：
+前往 [**GitHub Releases**](https://github.com/SkinAir/ProxyExitFlag/releases/latest) 下载对应浏览器版本：
+
+- **Chrome / Edge / Brave / Arc / ego lite**：下载 `ProxyExitFlag-v*-chromium.zip` → 解压到固定目录 → 打开 `chrome://extensions/`（或 `edge://extensions/`）→ 开启 **开发者模式** → 点击 **加载已解压的扩展程序** 选择解压目录。
+- **Firefox (140+)**：下载 `ProxyExitFlag-v*-firefox.zip`（原生支持 Firefox MV3，通过 Mozilla `addons-linter` 零警告校验）。
+
+> 也可以直接克隆本仓库加载，或运行 `node scripts/build-packages.mjs` 本地重新打包 Chromium / Firefox 双端 ZIP。
+
+### 方式二：从源码直接加载（Chromium）
+
+1. 克隆本仓库到固定本地目录：
    ```bash
    git clone https://github.com/SkinAir/ProxyExitFlag.git
    ```
-2. 打开 Chromium 内核浏览器（Chrome / Edge / Brave / Arc / ego lite 等），地址栏访问：
-   - Chrome：`chrome://extensions/`
-   - Edge：`edge://extensions/`
-3. 开启右上角 **开发者模式（Developer mode）**。
-4. 点击 **加载已解压的扩展程序（Load unpacked）**，选择 `ProxyExitFlag` 目录。
-5. 点击浏览器右上角扩展拼图图标，将 **代理出口国旗 · ProxyExitFlag** 固定（Pin）到工具栏即可实时查看。
+2. 打开浏览器扩展页（`chrome://extensions/` 或 `edge://extensions/`），开启右上角 **开发者模式（Developer mode）**。
+3. 点击 **加载已解压的扩展程序（Load unpacked）**，选择 `ProxyExitFlag` 目录。
+4. 点击工具栏拼图图标，将 **代理出口国旗 · ProxyExitFlag** 固定（Pin）到工具栏即可实时查看。
 
 ---
 
@@ -139,16 +157,20 @@ ProxyExitFlag/
 ├── lib/
 │   ├── countries.js          # 257 国旗索引、中文地区名、节点名国家识别
 │   ├── net-utils.js          # IPv4/IPv6/CIDR/Fake-IP/内网判断工具
-│   ├── proxy-matcher.js      # Chromium bypassList 规则匹配与 PAC 结果解析
+│   ├── pac-runner.js         # MV3 Offscreen PAC 沙箱调度器（Firefox 构建自动替换为轻量空桩）
+│   ├── proxy-matcher.js      # Chromium bypassList 与 Firefox proxyType 统一规则匹配
 │   ├── split-rules.js        # 分流域名分类器与域名显示纠偏
 │   ├── probes.js             # 双出口并行探测与 DoH/GeoIP 查询
 │   ├── purity.js             # 权威免 Key IP 纯净度监测（IPPure.com + proxycheck.io + IPPure.io / IPOK）
-│   ├── webrtc.js             # Chromium 原生 WebRTC 防 IP 泄漏与冲突检测
+│   ├── webrtc.js             # 原生 WebRTC 防 IP 泄漏与冲突检测（Chrome / Edge / Firefox）
 │   ├── clash-api.js          # 可选 Clash / Mihomo External Controller 客户端
 │   └── route-engine.js       # 纯函数路由决策引擎（可独立单元测试）
+├── scripts/
+│   └── build-packages.mjs    # 一键构建 Chromium & Firefox 双端发布 ZIP
 ├── icons/                    # 品牌图标与 257 面 64×64 PNG 国旗图标
+├── PRIVACY.md                # 中英双语隐私政策
 └── tests/
-    ├── route-engine.test.mjs # 路由引擎单元测试（node --test）
+    ├── route-engine.test.mjs # 路由引擎与 Firefox 代理格式单元测试（node --test）
     ├── purity.test.mjs       # 纯净度解析与多源聚合单元测试
     └── webrtc.test.mjs       # WebRTC 策略切换与冲突检测单元测试
 ```
